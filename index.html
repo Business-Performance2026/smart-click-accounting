@@ -26,6 +26,13 @@ a{color:var(--pri)}
 #side{width:236px;background:var(--side);color:#c9d3df;flex-shrink:0;position:sticky;top:0;height:100vh;overflow:auto;padding:18px 10px}
 #side .brand{color:#fff;font-weight:700;font-size:16px;padding:4px 12px 16px;line-height:1.4}
 #side .brand .blogo{display:block;max-width:150px;max-height:56px;object-fit:contain;background:#fff;border-radius:10px;padding:6px 8px;margin-bottom:10px}
+#side .brand{position:relative}
+.bell{position:relative;background:none;border:0;font-size:20px;line-height:1;cursor:pointer;padding:6px;border-radius:10px}
+.bell:hover{background:rgba(0,0,0,.06)}
+.bell i{position:absolute;top:0;inset-inline-end:-2px;background:#e0533a;color:#fff;font-size:10.5px;font-style:normal;font-weight:700;border-radius:9px;padding:0 5px;min-width:17px;line-height:17px;text-align:center}
+.bell i:empty{display:none}
+#side .sbell{position:absolute;top:0;inset-inline-end:2px}
+#side .sbell:hover{background:rgba(255,255,255,.1)}
 #tb-logo{height:30px;max-width:90px;object-fit:contain;border-radius:6px;background:#fff;padding:2px 4px;margin-inline-start:6px}
 #side .brand small{display:block;color:#8ea0b4;font-weight:400;font-size:12px}
 #side a{display:flex;gap:10px;align-items:center;padding:9px 12px;border-radius:9px;color:inherit;text-decoration:none;margin-bottom:2px;font-size:14.5px}
@@ -325,7 +332,7 @@ body.noprice .ln .r2>label:not(:first-child),body.noprice .l-nv-l,body.noprice t
   <aside id="side"></aside>
   <div id="scrim" data-act="closeSide"></div>
   <main>
-    <div id="topbar"><button class="btn ghost" data-act="openSide" aria-label="القائمة">☰</button><b id="tb-title"></b><span style="min-width:44px;display:flex;justify-content:flex-end"><img id="tb-logo" alt="" hidden></span></div>
+    <div id="topbar"><button class="btn ghost" data-act="openSide" aria-label="القائمة">☰</button><b id="tb-title"></b><span style="min-width:44px;display:flex;justify-content:flex-end;align-items:center;gap:2px"><button class="bell" data-act="bell" aria-label="التنبيهات">🔔<i class="bell-n"></i></button><img id="tb-logo" alt="" hidden></span></div>
     <div id="banner"></div>
     <div id="view"></div>
   </main>
@@ -764,10 +771,28 @@ function navHtml(cur){
   }
   return out;
 }
+/* ---------- in-app alerts bell ---------- */
+function bellItems(){
+  const out=[];const t=today();
+  if(can('sales',1)){const od=overdueSales();if(od.length)out.push({ico:'⏰',t:T('فواتير متأخرة السداد','Overdue invoices'),d:T('المبلغ المتأخر ','Overdue ')+fmt(od.reduce((a,o)=>a+o.rem,0)),n:od.length,r:'sales',q:{sales_f:'late'}})}
+  if(can('appointments',1)){const ap=S.appointments.filter(a=>a.date&&a.date<=t&&a.status!=='done'&&a.status!=='cancelled');if(ap.length)out.push({ico:'📅',t:T('مواعيد اليوم والمتأخرة','Today’s & overdue appointments'),d:ap.slice(0,3).map(a=>a.customerName||'').filter(Boolean).join('، '),n:ap.length,r:'appointments'})}
+  if(canInst(1)){const pend=S.sales.filter(d=>{const st=dlState(d);return st&&st!=='done'});if(pend.length)out.push({ico:'📦',t:T('تسليم وتركيب معلّق','Pending delivery / installation'),d:'',n:pend.length,r:'installs'})}
+  if(canCtr(1)&&(S.contracts||[]).length){const a=ctrAlerts();if(a.visits.length)out.push({ico:'🛡️',t:T('زيارات صيانة مستحقة','Maintenance visits due'),d:a.visits.slice(0,3).map(x=>x.c.partyName).join('، '),n:a.visits.length,r:'contracts'});if(a.ending.length)out.push({ico:'🔁',t:T('عقود صيانة للتجديد','Contracts to renew'),d:a.ending.slice(0,3).map(c=>c.partyName).join('، '),n:a.ending.length,r:'contracts',q:{ctr_f:'renew'}})}
+  if(can('products',1)){const low=lowStockItems();if(low.length)out.push({ico:'📉',t:T('أصناف تحت حد الطلب','Low stock items'),d:low.slice(0,3).map(p=>p.name).join('، '),n:low.length,r:'products',q:{products_f:'low'}})}
+  return out;
+}
+function bellOpen(){
+  const it=bellItems();BELL=it;
+  openModal(`<div class="mh"><h3>🔔 ${T('التنبيهات','Alerts')}</h3><button class="btn ghost" data-act="closeModal">✕</button></div>
+   ${it.length?`<div class="list">${it.map((x,i)=>`<div class="item" data-act="bellGo" data-i="${i}"><span style="font-size:22px">${x.ico}</span><div class="m"><div class="t">${x.t}</div>${x.d?`<div class="d" dir="auto">${esc(x.d)}</div>`:''}</div><span class="badge b-red num">${x.n}</span></div>`).join('')}</div>`:`<div class="empty">✓ ${T('ما في تنبيهات الحين','No alerts right now')}</div>`}
+   <div class="btns" style="margin-top:12px"><button class="btn" data-act="bellSettings">⚙️ ${T('إشعارات الجوال','Phone notifications')}</button></div>`);
+}
+let BELL=[];
 function renderShell(){
   const cur=route;try{document.body.classList.toggle('noprice',!!(ROLE&&NOPRICE()))}catch(_){}
-  $('#side').innerHTML=`<div class="brand">${ST().logo?`<img class="blogo" src="${esc(ST().logo)}" alt="">`:''}${esc(ST().company||'نظام الإدارة والمحاسبة')}<small>المبيعات · المشتريات · المخزون</small></div>`+navHtml(cur)+`${canInstall()?`<a href="#" data-act="install" style="margin-top:14px;background:#1d3347;color:#fff"><span class="ic">📲</span>${T('تثبيت التطبيق','Install app')}</a>`:''}<a href="#" data-act="lang" translate="no" style="margin-top:14px;border-top:1px solid #24384c;border-radius:0;padding-top:14px"><span class="ic">🌐</span>${LANG==='en'?'العربية':'English'}</a>`;
+  $('#side').innerHTML=`<div class="brand"><button class="bell sbell" data-act="bell" aria-label="التنبيهات">🔔<i class="bell-n"></i></button>${ST().logo?`<img class="blogo" src="${esc(ST().logo)}" alt="">`:''}${esc(ST().company||'نظام الإدارة والمحاسبة')}<small>المبيعات · المشتريات · المخزون</small></div>`+navHtml(cur)+`${canInstall()?`<a href="#" data-act="install" style="margin-top:14px;background:#1d3347;color:#fff"><span class="ic">📲</span>${T('تثبيت التطبيق','Install app')}</a>`:''}<a href="#" data-act="lang" translate="no" style="margin-top:14px;border-top:1px solid #24384c;border-radius:0;padding-top:14px"><span class="ic">🌐</span>${LANG==='en'?'العربية':'English'}</a>`;
   $('#bottom').innerHTML=BOTTOM.filter(([k])=>k==='more'||routeOk(k)).map(([k,t,i])=>k==='more'?`<a href="#" data-act="openSide"><span>${i}</span>${t}</a>`:`<a href="#${k}" class="${cur===k?'on':''}" data-act="nav" data-r="${k}"><span>${i}</span>${t}</a>`).join('');
+  try{const n=ROLE&&allReady()?bellItems().reduce((a,x)=>a+x.n,0):0;document.querySelectorAll('.bell-n').forEach(e=>e.textContent=n?(n>99?'99+':String(n)):'')}catch(_){}
   {const tl=$('#tb-logo');if(tl){const lg=ST().logo||'';if(lg){if(tl.getAttribute('src')!==lg)tl.src=lg;tl.hidden=false}else tl.hidden=true}}
   const n=NAV.find(x=>x[0]===cur);$('#tb-title').textContent=isRet(cur)?KIND[cur].many:n?n[1]:'';
   let b='';
@@ -3869,6 +3894,7 @@ function onLogo(e){
 /* ================= actions ================= */
 const ACT={
   nav:(o,el,e)=>{e.preventDefault();go(o.r)},
+  bell:()=>bellOpen(),bellGo:o=>{const x=BELL[num(o.i)];if(!x)return;closeModal();if(x.q)Object.assign(Q,x.q);go(x.r)},bellSettings:()=>{closeModal();go('settings')},
   openSide:(o,el,e)=>{e.preventDefault();openSide()},closeSide,
   back,closeModal,
   openSub:o=>openSub(o.type,o.id,{k:o.k,col:o.col}),
