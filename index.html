@@ -141,6 +141,8 @@ table.t td.num,table.t td.n{white-space:nowrap}
 .ln .l-mv{flex:0 0 auto;display:flex;flex-direction:column;gap:2px}
 .ln .l-mv button{width:30px;height:19px;min-height:19px;padding:0;border:1px solid var(--line);background:#fff;border-radius:6px;font-size:10px;line-height:1;color:var(--ink);cursor:pointer}
 .ln .l-mv button:disabled{opacity:.3;cursor:default}
+.ln-head,.ln .l-drag{display:none}
+
 .ln .l-desc{width:100%;min-height:38px;margin-top:8px;resize:vertical;font-size:13.5px;padding:7px 10px}
 .paper td.ldesc{white-space:pre-wrap;color:#333;font-size:12px;max-width:260px}
 .ln .r2{display:grid;grid-template-columns:.9fr 1.2fr 1.5fr 1.1fr;gap:8px;margin-top:8px}
@@ -284,6 +286,38 @@ table.t td.num,table.t td.n{white-space:nowrap}
 body.noprice .ln .r2>label:not(:first-child),body.noprice .l-nv-l,body.noprice table.totals{display:none!important}
 .dlt td,.dlt th{padding:7px 6px;border-bottom:1px solid var(--line);text-align:start;font-size:13.5px}.dlt .n{text-align:center;white-space:nowrap}
 .dlin{width:70px;text-align:center;min-height:36px;padding:4px}
+/* desktop: one row per item, like a table */
+@media(min-width:1100px){
+ :root{--lncols:22px 40px minmax(170px,1.9fr) minmax(140px,1.4fr) minmax(72px,.75fr) minmax(58px,.55fr) minmax(96px,.9fr) 58px minmax(80px,.75fr) 40px}
+ .ln-head{display:grid;grid-template-columns:var(--lncols);gap:8px;padding:9px 10px;background:#f1f4f8;border:1px solid var(--line);border-radius:10px 10px 0 0;font-size:12.5px;font-weight:600;color:var(--mute);align-items:center}
+ .ln-head>span:nth-child(3){grid-column:3}
+ #e-lines .ln{display:grid;grid-template-columns:var(--lncols);gap:8px;align-items:start;border-radius:0;margin:0;border-top:0;padding:8px 10px;background:#fff}
+ #e-lines .ln:nth-child(even){background:#fbfcfd}
+ #e-lines .ln:last-child{border-radius:0 0 10px 10px}
+ .ln .r1,.ln .r2{display:contents}
+ .ln .l-drag{display:flex;grid-column:1;grid-row:1;cursor:grab;color:#9aa3ae;align-items:center;justify-content:center;height:40px;user-select:none;font-size:15px;letter-spacing:-3px}
+ .ln .l-drag:active{cursor:grabbing}
+ .ln .l-mv{display:none}
+ .ln .l-img{grid-column:2;grid-row:1;width:40px;height:40px}
+ .ln .r1 .l-name{grid-column:3;grid-row:1;width:100%}
+ .ln .l-desc{grid-column:4;grid-row:1;margin-top:0;min-height:40px}
+ .ln .r2>label{font-size:0;margin:0}
+ .ln .r2 input,.ln .r2 .dsc-t{font-size:14px}
+ .ln .r2>label:nth-child(1){grid-column:6;grid-row:1}
+ .ln .r2>label:nth-child(2){grid-column:5;grid-row:1}
+ .ln .r2>label:nth-child(3){grid-column:7;grid-row:1}
+ .ln .r2>label:nth-child(4){grid-column:9;grid-row:1}
+ .ln .tot{margin-top:0;font-size:14px;justify-content:flex-end}
+ .ln .l-nv-l{grid-column:8;grid-row:1;margin-top:0!important;height:40px;justify-content:center}
+ .ln .l-nv-l .nv-t{display:none}
+ .ln .l-del{grid-column:10;grid-row:1}
+ .ln>.r3,.ln>.stk{grid-column:3/-2}
+ .ln .stk:empty{display:none}
+ .ln.dragging{opacity:.35}
+ .ln.dropb{box-shadow:inset 0 3px 0 var(--pri)}
+ .ln.dropa{box-shadow:inset 0 -3px 0 var(--pri)}
+ body.noprice .ln-head .hp{visibility:hidden}
+}
 </style>
 </head>
 <body>
@@ -2443,7 +2477,7 @@ function openEditor(kind,id,data,opts={}){
    ${!RET&&!isWO(kind)?'':''}${RET?`<label>${T('الفاتورة الأصلية (اختياري)','Original invoice (optional)')}<select id="e-inv"><option value="">— ${T('بدون','None')} —</option>${invOpts().map(x=>`<option value="${x.id}" ${x.id===d.invoiceId?'selected':''}>${docNo(k.ret,x.no)} · ${x.date} · ${fmt(x.total)}</option>`).join('')}</select><input type="hidden" id="e-due" value=""></label>`:isWO(kind)?'':`<label>${kind==='quotes'?'صالح حتى':kind==='porders'?T('تاريخ التوريد المتوقع','Expected delivery'):'تاريخ الاستحقاق'}<input type="date" id="e-due" value="${esc(d.due||'')}"></label>`}
    <label ${isWO(kind)?'style="grid-column:1/-1"':''}>${isWO(kind)?T('وصف العمل','Job description'):kind==='purchases'?'رقم فاتورة المورد':'المرجع / رقم أمر الشراء'}<input id="e-ref" value="${esc(d.ref||'')}" ${isWO(kind)?`placeholder="${T('مثال: تركيب 8 كاميرات ونظام تسجيل','e.g. Install 8 cameras and NVR')}"`:''}></label>
   </div><div id="e-partyinfo" class="muted" style="font-size:12.5px;margin-top:6px"></div></div>
-  <div class="card"><h3>${isWO(kind)?T('المواد والخدمات','Materials & services'):'الأصناف'}</h3>${isWO(kind)?`<p class="muted" style="margin:-4px 0 10px;font-size:12.5px">${T('المواد تُخصم من المخزون عند إنهاء أمر العمل، وتنتقل إلى الفاتورة بدون خصم مرة ثانية.','Materials leave stock when the job is completed and carry into the invoice without a second deduction.')}</p>`:''}<div id="e-lines"></div><div class="btns"><button class="btn" data-act="addLine">+ إضافة سطر</button><button class="btn" data-act="scanLines">📷 ${T('مسح باركود','Scan barcode')}</button>${kind==='purchases'||kind==='porders'?`<button class="btn" data-act="addShip">🚢 ${T('+ شحن','+ Shipping')}</button>`:''}</div>
+  <div class="card"><h3>${isWO(kind)?T('المواد والخدمات','Materials & services'):'الأصناف'}</h3>${isWO(kind)?`<p class="muted" style="margin:-4px 0 10px;font-size:12.5px">${T('المواد تُخصم من المخزون عند إنهاء أمر العمل، وتنتقل إلى الفاتورة بدون خصم مرة ثانية.','Materials leave stock when the job is completed and carry into the invoice without a second deduction.')}</p>`:''}<div class="ln-head"><span></span><span></span><span>${T('الصنف','Item')}</span><span>${T('الوصف','Description')}</span><span class="hp">${T('السعر','Price')}</span><span>${T('الكمية','Qty')}</span><span class="hp">${T('الخصم','Discount')}</span><span class="hp" title="${T('بدون ضريبة','No VAT')}">${T('معفى','No VAT')}</span><span class="hp">${T('الإجمالي','Total')}</span><span></span></div><div id="e-lines"></div><div class="btns"><button class="btn" data-act="addLine">+ إضافة سطر</button><button class="btn" data-act="scanLines">📷 ${T('مسح باركود','Scan barcode')}</button>${kind==='purchases'||kind==='porders'?`<button class="btn" data-act="addShip">🚢 ${T('+ شحن','+ Shipping')}</button>`:''}</div>
    ${kind==='purchases'||kind==='porders'?`<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px;font-size:13px"><span class="muted">🚢 ${T('أي سطر اسمه «شحن» يتوزع على تكلفة الأصناف حسب','Any line named “Shipping” is spread over item costs by')}</span><select id="e-shipby" style="min-height:34px"><option value="value" ${E.d.shipBy!=='qty'?'selected':''}>${T('القيمة','value')}</option><option value="qty" ${E.d.shipBy==='qty'?'selected':''}>${T('الكمية','quantity')}</option></select></div>`:''}</div>
   <div class="grid g2 f">
    <div class="card"><label>ملاحظات (تظهر في المستند)<textarea id="e-notes">${esc(d.notes||'')}</textarea></label>
@@ -2500,13 +2534,23 @@ function renderLines(){
   $('#e-lines').innerHTML=E.d.lines.map((l,i)=>{
     const p=l.productId?S._products.get(l.productId):null;
     return `<div class="ln" data-i="${i}" data-pid="${esc(l.productId||'')}" ${l.noStock?'data-ns="1"':''}>
-    <div class="r1">${p&&p.img?`<img class="l-img" src="${esc(p.img)}" alt="">`:''}<input class="l-name" dir="auto" list="dl-products" value="${esc(l.name)}" placeholder="اسم الصنف أو الكود أو وصف حر" autocomplete="off">${E.d.lines.length>1?`<span class="l-mv"><button type="button" data-act="mvLine" data-i="${i}" data-d="-1" ${i===0?'disabled':''} title="${T('رفع','Move up')}" aria-label="${T('رفع','Move up')}">▲</button><button type="button" data-act="mvLine" data-i="${i}" data-d="1" ${i===E.d.lines.length-1?'disabled':''} title="${T('تنزيل','Move down')}" aria-label="${T('تنزيل','Move down')}">▼</button></span>`:''}<button type="button" class="l-del" data-act="rmLine" data-i="${i}" title="${T('حذف السطر','Remove line')}" aria-label="${T('حذف السطر','Remove line')}">✕</button></div>
+    <div class="r1"><span class="l-drag" title="${T('اسحب لتغيير الترتيب','Drag to reorder')}">⋮⋮</span>${p&&p.img?`<img class="l-img" src="${esc(p.img)}" alt="">`:''}<input class="l-name" dir="auto" list="dl-products" value="${esc(l.name)}" placeholder="اسم الصنف أو الكود أو وصف حر" autocomplete="off">${E.d.lines.length>1?`<span class="l-mv"><button type="button" data-act="mvLine" data-i="${i}" data-d="-1" ${i===0?'disabled':''} title="${T('رفع','Move up')}" aria-label="${T('رفع','Move up')}">▲</button><button type="button" data-act="mvLine" data-i="${i}" data-d="1" ${i===E.d.lines.length-1?'disabled':''} title="${T('تنزيل','Move down')}" aria-label="${T('تنزيل','Move down')}">▼</button></span>`:''}<button type="button" class="l-del" data-act="rmLine" data-i="${i}" title="${T('حذف السطر','Remove line')}" aria-label="${T('حذف السطر','Remove line')}">✕</button></div>
     <textarea class="l-desc" rows="${Math.max(1,Math.min(4,String(l.desc||'').split('\n').length))}" placeholder="${T('الوصف / ملاحظات عن الصنف (اختياري)','Description / item notes (optional)')}">${esc(l.desc||'')}</textarea>
     <div class="r2"><label>الكمية<input class="l-qty" inputmode="decimal" value="${esc(l.qty)}"></label><label>السعر<input class="l-price" inputmode="decimal" value="${esc(l.price)}" placeholder="0.000"></label><label>${T('الخصم','Discount')}<span class="dsc"><input class="l-disc" inputmode="decimal" value="${num(l.disc)||''}" placeholder="0"><button type="button" class="dsc-t" data-act="discType" data-t="${l.discType==='a'?'a':'p'}" title="${T('تبديل بين النسبة والمبلغ','Switch percent / amount')}">${l.discType==='a'?esc(curSym()):'%'}</button></span></label><label>الإجمالي<div class="tot num l-tot"></div></label></div>
-    <label class="l-nv-l" style="display:${E&&E.d&&E.d.vatOn===false?'none':'flex'};align-items:center;gap:6px;font-size:12.5px;color:var(--muted);margin-top:4px"><input type="checkbox" class="l-novat" ${l.noVat?'checked':''}> ${T('بدون ضريبة (معفى أو خارج النطاق)','No VAT (exempt / out of scope)')}</label>
+    <label class="l-nv-l" style="display:${E&&E.d&&E.d.vatOn===false?'none':'flex'};align-items:center;gap:6px;font-size:12.5px;color:var(--muted);margin-top:4px"><input type="checkbox" class="l-novat" ${l.noVat?'checked':''} title="${T('بدون ضريبة','No VAT')}"> <span class="nv-t">${T('بدون ضريبة (معفى أو خارج النطاق)','No VAT (exempt / out of scope)')}</span></label>
     ${snRow(l,p)}
     <div class="stk">${p&&!p.service?'المتوفر: '+fq(st.get(p.id)||0)+' '+esc(p.unit||''):''}</div></div>`}).join('');
   linesBusy=false;
+  let dragI=null;
+  $$('#e-lines .ln').forEach(ln=>{
+    const h=$('.l-drag',ln);if(h){h.onmousedown=()=>{ln.draggable=true};h.onmouseup=()=>{ln.draggable=false}}
+    ln.ondragstart=e=>{dragI=+ln.dataset.i;ln.classList.add('dragging');try{e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain','')}catch(_){}};
+    ln.ondragend=()=>{ln.draggable=false;dragI=null;$$('#e-lines .ln').forEach(x=>x.classList.remove('dragging','dropa','dropb'))};
+    ln.ondragover=e=>{if(dragI==null)return;e.preventDefault();const r=ln.getBoundingClientRect(),af=e.clientY>r.top+r.height/2;ln.classList.toggle('dropa',af);ln.classList.toggle('dropb',!af)};
+    ln.ondragleave=()=>ln.classList.remove('dropa','dropb');
+    ln.ondrop=e=>{e.preventDefault();if(dragI==null)return;const from=dragI;dragI=null;const r=ln.getBoundingClientRect();let to=+ln.dataset.i+(e.clientY>r.top+r.height/2?1:0);
+      E.d.lines=readLines();const [m]=E.d.lines.splice(from,1);if(to>from)to--;E.d.lines.splice(to,0,m);renderLines();updTotals()};
+  });
 }
 function readLines(){
   return $$('#e-lines .ln').map(el=>({nameEn:(el.dataset.pid&&S._products.get(el.dataset.pid)&&S._products.get(el.dataset.pid).nameEn)||'',productId:el.dataset.pid||'',name:$('.l-name',el).value.trim(),desc:($('.l-desc',el)?$('.l-desc',el).value.trim():''),qty:num($('.l-qty',el).value),price:num($('.l-price',el).value),disc:num($('.l-disc',el).value),discType:$('.dsc-t',el).dataset.t==='a'?'a':'p',serials:$('.l-sn',el)?splitSN($('.l-sn',el).value):[],warranty:$('.l-war',el)?num($('.l-war',el).value):0,noStock:el.dataset.ns==='1',noVat:!!($('.l-novat',el)&&$('.l-novat',el).checked)}));
