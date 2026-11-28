@@ -2199,11 +2199,11 @@ VIEWS.coupons=()=>{
   const cnt=k=>k==='all'?arr.length:arr.filter(c=>cpnState(c)===k).length;
   if(f!=='all')arr=arr.filter(c=>cpnState(c)===f);
   const q=norm(Q.cpn||'');if(q)arr=arr.filter(c=>norm(c.code).includes(q)||norm(c.partyName).includes(q)||norm(c.title).includes(q));
-  return `<div class="head"><h1>🎟️ ${T('الكوبونات','Coupons')}</h1>${RO?'':`<button class="btn pri" data-act="cpnEdit">+ ${T('كوبون جديد','New coupon')}</button>`}</div>
+  return `<div class="head"><h1>🎟️ ${T('الكوبونات','Coupons')}</h1><div class="btns"><button class="btn" data-act="cpnScan">📷 ${T('مسح كوبون','Scan coupon')}</button>${RO?'':`<button class="btn pri" data-act="cpnEdit">+ ${T('كوبون جديد','New coupon')}</button>`}</div></div>
   ${S.couponsErr?`<div class="card" style="border-color:#f1b9ac;background:#fff6f3">⚠️ ${T('قسم الكوبونات يحتاج رفع قواعد قاعدة البيانات مرة وحدة: من الـ cmd شغّل  firebase deploy --only firestore:rules','Coupons need a one-time rules deploy: firebase deploy --only firestore:rules')}</div>`:''}
   <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">${[['all',T('الكل','All')],['active',T('صالح','Active')],['used',T('مستخدم','Used')],['full',T('اكتمل العدد','Limit reached')],['expired',T('منتهي','Expired')]].map(([k,l])=>`<button class="btn sm ${f===k?'pri':''}" data-act="cpnF" data-v="${k}">${l} <span class="num">(${cnt(k)})</span></button>`).join('')}</div>
   <input id="q-cpn" class="search" style="width:100%;margin-bottom:10px" placeholder="${T('بحث بالكود أو العميل','Search code or customer')}" value="${esc(Q.cpn||'')}" oninput="Q.cpn=this.value;render()">
-  ${arr.length?`<div class="list">${arr.map(c=>{const u=cpnUses(c);return `<div class="item" data-act="openSub" data-type="coupon" data-id="${c.id}"><div class="m"><div class="t"><b dir="ltr" class="num">${esc(c.code)}</b> · <span class="num">${fq(c.pct)}%</span> ${c.type==='public'?`<span class="badge">${T('عام','Public')}</span>`:''}</div><div class="d">${c.type==='public'?`${T('استُخدم','Used')} <span class="num">${u}${num(c.maxUses)>0?' / '+num(c.maxUses):''}</span>`:(c.partyName?esc(c.partyName):T('شخصي — مرة وحدة','Personal — single use'))}${c.expires?` · ${T('إلى','until')} <span class="num">${fdate(c.expires)}</span>`:''}${c.title?' · '+esc(c.title):''}</div></div>${cpnBadge(c)}</div>`}).join('')}</div>`:`<div class="empty">${T('ما في كوبونات بعد. اضغط «+ كوبون جديد».','No coupons yet.')}</div>`}`;
+  ${arr.length?`<div class="list">${arr.map(c=>{const u=cpnUses(c);return `<div class="item" data-act="openSub" data-type="coupon" data-id="${c.id}"><div class="m"><div class="t"><b dir="ltr" class="num">${esc(c.code)}</b> · <span class="num">${fq(c.pct)}%</span> ${c.type==='public'?`<span class="badge">${T('إنستقرام','Instagram')}</span>`:''}</div><div class="d">${c.type==='public'?`${T('إنستقرام · استُخدم','Instagram · used')} <span class="num">${u}${num(c.maxUses)>0?' / '+num(c.maxUses):''}</span>`:esc(cpnKindTxt(c))}${c.expires?` · ${T('إلى','until')} <span class="num">${fdate(c.expires)}</span>`:''}${c.title?' · '+esc(c.title):''}</div></div>${cpnBadge(c)}</div>`}).join('')}</div>`:`<div class="empty">${T('ما في كوبونات بعد. اضغط «+ كوبون جديد».','No coupons yet.')}</div>`}`;
 };
 function couponView(id){
   const c=(S.coupons||[]).find(x=>x.id===id);if(!c)return `${backBtn}<div class="empty">${S.couponsOk?T('غير موجود','Not found'):'<span class="spin"></span>'}</div>`;
@@ -2211,9 +2211,9 @@ function couponView(id){
   return `<div class="head">${backBtn}<h2>🎟️ <span dir="ltr" class="num">${esc(c.code)}</span></h2>${cpnBadge(c)}</div>
   <div class="card"><div class="kv">
    <span>${T('الخصم','Discount')}</span><b class="num">${fq(c.pct)}% ${T('على المنتجات (بدون التركيب)','on products (not installation)')}</b>
-   <span>${T('النوع','Type')}</span><span>${c.type==='public'?T('عام — لأكثر من عميل (مرة وحدة لكل عميل)','Public — many customers (once each)'):T('شخصي — يُستخدم مرة وحدة','Personal — single use')}</span>
+   <span>${T('النوع','Type')}</span><span>${esc(cpnKindTxt(c))}</span>
    ${c.type==='public'?`<span>${T('الاستخدام','Usage')}</span><span class="num">${cpnUses(c)}${num(c.maxUses)>0?' / '+num(c.maxUses):' / '+T('بدون حد','no limit')}</span>`:''}
-   ${c.partyName?`<span>${T('العميل','Customer')}</span><span>${esc(c.partyName)}</span>`:''}
+   ${c.partyName&&cpnKind(c)==='invoice'?`<span>${T('العميل','Customer')}</span><span>${esc(c.partyName)}</span>`:''}
    <span>${T('صالح إلى','Valid until')}</span><span class="num">${c.expires?fdate(c.expires):T('بدون تاريخ انتهاء','No expiry')}</span>
    ${c.title?`<span>${T('العنوان في الصفحة','Page headline')}</span><span>${esc(c.title)}</span>`:''}
    <span>${T('مجموع الخصومات','Total discounts given')}</span><span class="num">${fmt(tot)}</span>
@@ -2221,7 +2221,7 @@ function couponView(id){
   <div class="card"><h3>🔗 ${T('رابط الكوبون للعميل','Coupon link for customers')}</h3>
    <input readonly dir="ltr" value="${esc(link)}" style="width:100%;font-size:13px" onclick="this.select()">
    <div class="btns" style="margin-top:8px"><button class="btn" data-act="cpnCopy" data-id="${c.id}">📋 ${T('نسخ الرابط','Copy link')}</button><a class="btn" href="${esc(link)}" target="_blank" rel="noopener">👁️ ${T('فتح الصفحة','Open page')}</a><a class="btn" href="${(()=>{const tx=T('عميلنا العزيز، هذا كوبون خصم ','Dear customer, here is a discount coupon ')+fq(c.pct)+'% '+T('من','from')+' '+(ST().company||'SMART CLICK')+': '+link;return waLink(c.partyId&&S._customers.get(c.partyId)?S._customers.get(c.partyId).phone:'',tx)||('https://wa.me/?text='+encodeURIComponent(tx))})()}" target="_blank" rel="noopener">${T('إرسال واتساب','Send on WhatsApp')}</a></div></div>
-  ${!RO&&st==='active'?`<div class="card"><h3>🧾 ${T('تطبيق على فاتورة','Apply to an invoice')}</h3><div style="display:flex;gap:8px;flex-wrap:wrap"><input id="cp-inv" inputmode="numeric" placeholder="${T('رقم الفاتورة، مثلاً 825','Invoice number, e.g. 825')}" style="flex:1;min-width:160px"><button class="btn pri" data-act="cpnApply" data-id="${c.id}">${T('تطبيق','Apply')}</button></div><p class="muted" style="font-size:12.5px;margin:6px 0 0">${T('الخصم ينحسب على المنتجات بس، بدون التركيب والبرمجة والشحن، ويضاف كسطر في الفاتورة.','The discount covers products only (not installation, programming or shipping) and is added as an invoice line.')}</p></div>`:''}
+  ${!RO&&st==='active'?`<div class="card"><h3>🧾 ${T('تطبيق على فاتورة','Apply to an invoice')}</h3><div style="display:flex;gap:8px;flex-wrap:wrap"><input id="cp-inv" inputmode="numeric" value="${c.type==='invoice'?esc(String(c.invoiceNo||'').replace(/\D/g,'').replace(/^0+/,'')):''}" placeholder="${T('رقم الفاتورة، مثلاً 825','Invoice number, e.g. 825')}" style="flex:1;min-width:160px"><button class="btn pri" data-act="cpnApply" data-id="${c.id}">${T('تطبيق','Apply')}</button></div><p class="muted" style="font-size:12.5px;margin:6px 0 0">${T('الخصم ينحسب على المنتجات بس، بدون التركيب والبرمجة والشحن، ويضاف كسطر في الفاتورة.','The discount covers products only (not installation, programming or shipping) and is added as an invoice line.')}</p></div>`:''}
   <div class="card"><h3>${T('الاستخدامات','Uses')} <span class="num" style="font-weight:400">(${cpnUses(c)})</span></h3>
    ${(c.uses||[]).length?`<div class="list" style="border:0">${[...c.uses].reverse().map(u=>`<div class="item" style="cursor:default"><div class="m" data-act="openSub" data-type="doc" data-k="sales" data-id="${u.invoiceId}" style="cursor:pointer"><div class="t"><span class="num">${esc(u.invoiceNo)}</span> · <span translate="no" dir="auto">${esc(u.partyName||'')}</span></div><div class="d"><span class="num">${fdate(u.date)}</span> · ${T('خصم','discount')} <span class="num">${fmt(u.amount)}</span></div></div>${RO?'':`<button class="btn sm" data-act="cpnUndo" data-id="${c.id}" data-inv="${u.invoiceId}">${T('إلغاء من الفاتورة','Remove from invoice')}</button>`}</div>`).join('')}</div>`:`<p class="muted" style="margin:0">${T('ما استُخدم بعد.','Not used yet.')}</p>`}</div>
   ${RO?'':`<div class="btns"><button class="btn" data-act="cpnEdit" data-id="${c.id}">✏️ ${T('تعديل','Edit')}</button><button class="btn" data-act="cpnToggle" data-id="${c.id}">${c.off?T('▶︎ تفعيل','▶︎ Resume'):T('⏸ إيقاف','⏸ Pause')}</button>${cpnUses(c)?'':`<button class="btn red" data-act="cpnDel" data-id="${c.id}">${T('حذف','Delete')}</button>`}</div>`}`;
@@ -2232,14 +2232,15 @@ function cpnEdit(id){
    <div class="grid g2">
     <label>${T('الكود (اختياري — يتولد تلقائياً)','Code (optional — auto)')}<input id="cp-code" dir="ltr" value="${esc(v.code||'')}" placeholder="SMART10" style="text-transform:uppercase" ${c&&cpnUses(c)?'disabled':''}></label>
     <label>${T('نسبة الخصم %','Discount %')}<input id="cp-pct" inputmode="decimal" value="${esc(v.pct)}" ${c&&cpnUses(c)?'disabled':''}></label>
-    <label style="grid-column:1/-1">${T('النوع','Type')}<select id="cp-type" ${c&&cpnUses(c)?'disabled':''}><option value="single" ${v.type!=='public'?'selected':''}>${T('شخصي — مرة وحدة','Personal — single use')}</option><option value="public" ${v.type==='public'?'selected':''}>${T('عام — للإنستقرام والحملات (مرة لكل عميل)','Public — Instagram & campaigns (once per customer)')}</option></select></label>
+    <label style="grid-column:1/-1">${T('النوع','Type')}<select id="cp-type" ${c&&cpnUses(c)?'disabled':''}>${['invoice','customer','single','public'].map(k=>`<option value="${k}" ${cpnKind(v)===k?'selected':''}>${T(CPN_KIND[k][0],CPN_KIND[k][1])}</option>`).join('')}</select></label>
+    <label id="cp-invw">${T('رقم الفاتورة','Invoice number')}<input id="cp-invno" inputmode="numeric" value="${esc(String(v.invoiceNo||'').replace(/\D/g,'').replace(/^0+/,''))}" placeholder="825" ${c&&cpnUses(c)?'disabled':''}></label>
     <label id="cp-maxw">${T('الحد الأقصى للاستخدام (0 = بدون حد)','Max uses (0 = unlimited)')}<input id="cp-max" inputmode="numeric" value="${esc(v.maxUses||0)}"></label>
-    <label id="cp-partyw">${T('العميل (اختياري)','Customer (optional)')}<input id="cp-party" list="dl-customers" value="${esc(v.partyName||'')}"><datalist id="dl-customers">${S.customers.map(x=>`<option value="${esc(x.name)}">`).join('')}</datalist></label>
+    <label id="cp-partyw">${T('العميل','Customer')}<input id="cp-party" list="dl-customers" value="${esc(v.partyName||'')}"><datalist id="dl-customers">${S.customers.map(x=>`<option value="${esc(x.name)}">`).join('')}</datalist></label>
     <label>${T('صالح إلى (اختياري)','Valid until (optional)')}<input id="cp-exp" type="date" value="${esc(v.expires||'')}"></label>
     <label style="grid-column:1/-1">${T('عنوان يظهر في صفحة الكوبون (اختياري)','Headline on the coupon page (optional)')}<input id="cp-title" value="${esc(v.title||'')}" placeholder="${T('عرض اليوم الوطني','National Day offer')}"></label>
    </div>
    <div class="btns" style="margin-top:12px;justify-content:flex-end"><button class="btn" data-act="closeModal">${T('إلغاء','Cancel')}</button><button class="btn pri" data-act="cpnSave" data-id="${c?c.id:''}">${T('حفظ','Save')}</button></div>`);
-  const sync=()=>{const pub=$('#cp-type').value==='public';$('#cp-maxw').classList.toggle('hide',!pub);$('#cp-partyw').classList.toggle('hide',pub)};$('#cp-type').onchange=sync;sync();
+  const sync=()=>{const k=$('#cp-type').value;$('#cp-maxw').classList.toggle('hide',k!=='public');$('#cp-partyw').classList.toggle('hide',k!=='customer');$('#cp-invw').classList.toggle('hide',k!=='invoice')};$('#cp-type').onchange=sync;sync();
 }
 async function cpnSave(id){
   const old=id?(S.coupons||[]).find(x=>x.id===id):null;const locked=old&&cpnUses(old);
@@ -2248,9 +2249,14 @@ async function cpnSave(id){
   if(!code){const A='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';const a=new Uint8Array(6);crypto.getRandomValues(a);code='SC'+[...a].map(x=>A[x%A.length]).join('')}
   if((S.coupons||[]).some(x=>x.code===code&&x.id!==id)){toast(T('الكود مستخدم لكوبون ثاني','Code already exists'));return}
   const pct=locked?num(old.pct):r3(num($('#cp-pct').value));if(!(pct>0&&pct<=100)){toast(T('النسبة لازم بين 1 و 100','Percent must be 1–100'));return}
-  const type=locked?old.type:$('#cp-type').value;const pname=$('#cp-party').value.trim();const party=type==='single'&&pname?partyByName('customers',pname):null;
-  if(type==='single'&&pname&&!party){toast(T('اختر العميل من القائمة أو اتركه فاضي','Pick the customer from the list or leave it empty'),3500);return}
-  const body={code,pct,type,maxUses:type==='public'?Math.max(0,Math.floor(num($('#cp-max').value))):0,partyId:party?party.id:'',partyName:party?party.name:'',expires:$('#cp-exp').value||'',title:$('#cp-title').value.trim(),updatedAt:nowIso()};
+  const kind=locked?cpnKind(old):$('#cp-type').value;const type=kind==='public'?'public':kind==='invoice'?'invoice':'single';
+  let party=null,inv=null;
+  if(!locked&&kind==='customer'){const pname=$('#cp-party').value.trim();party=pname?partyByName('customers',pname):null;if(!party){toast(T('اختر العميل من القائمة','Pick the customer from the list'),3500);return}}
+  if(!locked&&kind==='invoice'){const n=num(String($('#cp-invno').value||'').replace(/[^0-9]/g,''));inv=n?S.sales.find(x=>num(x.no)===n):null;if(!inv){toast(T('ما لقيت فاتورة مبيعات بهالرقم','No sales invoice with that number'),3500);return}
+    if((inv.lines||[]).some(isCouponLine)||inv.coupon){toast(T('هالفاتورة عليها كوبون من قبل','This invoice already has a coupon'),3500);return}}
+  const keep=locked?{partyId:old.partyId||'',partyName:old.partyName||'',invoiceId:old.invoiceId||'',invoiceNo:old.invoiceNo||''}:
+    {partyId:party?party.id:inv?(inv.partyId||''):'',partyName:party?party.name:inv?(inv.partyName||''):'',invoiceId:inv?inv.id:'',invoiceNo:inv?docNo('sales',inv.no):''};
+  const body={code,pct,type,maxUses:type==='public'?Math.max(0,Math.floor(num($('#cp-max').value))):0,...keep,expires:$('#cp-exp').value||'',title:$('#cp-title').value.trim(),updatedAt:nowIso()};
   const ok=await W(async()=>{if(old){await db.collection('coupons').doc(id).update(body);await cpnPublish({...old,...body})}
     else{const tok=newToken();const nb={...body,tok,uses:[],off:false,createdAt:nowIso(),createdBy:MYID||''};const r=db.collection('coupons').doc();await r.set(nb);await cpnPublish(nb);setTimeout(()=>{if(r&&r.id)openSub('coupon',r.id)},300)}},T('تم الحفظ ✓','Saved ✓'));
   if(ok)closeModal();
@@ -2261,6 +2267,7 @@ async function cpnApply(id){
   const d=S.sales.find(x=>num(x.no)===n);if(!d){toast(T('ما لقيت فاتورة مبيعات بهالرقم','No sales invoice with that number'),3500);return}
   if(cpnState(c)!=='active'){toast(T('الكوبون غير صالح الحين','This coupon is not active'));return}
   if((d.lines||[]).some(isCouponLine)||d.coupon){toast(T('هالفاتورة عليها كوبون من قبل','This invoice already has a coupon'),3500);return}
+  if(c.type==='invoice'&&d.id!==c.invoiceId){toast(T('هالكوبون خاص بالفاتورة ','This coupon is only for invoice ')+(c.invoiceNo||''),4000);return}
   if(c.type==='single'&&c.partyId&&d.partyId!==c.partyId){toast(T('هالكوبون خاص بـ ','This coupon belongs to ')+c.partyName,4000);return}
   if(c.type==='public'){const cash=!d.partyId||/pos client|عميل نقدي/i.test(d.partyName||'');if(cash){toast(T('الكوبون العام يحتاج الفاتورة تكون باسم العميل (مو عميل نقدي) عشان نتأكد إنه ما استخدمه قبل','A public coupon needs the invoice in the customer’s name, not a cash customer'),5000);return}
     if((c.uses||[]).some(u=>u.partyId===d.partyId)){toast(T('هالعميل استخدم الكوبون قبل','This customer already used this coupon'),4000);return}}
@@ -3216,11 +3223,15 @@ function cpnState(c){if(c.off)return 'off';if(c.expires&&c.expires<today())retur
 const CPN_ST={active:['صالح','Active','b-green'],used:['مستخدم','Used','b-pri'],full:['اكتمل العدد','Limit reached','b-amber'],expired:['منتهي','Expired','b-red'],off:['موقوف','Paused','']};
 const cpnBadge=c=>{const k=cpnState(c);return `<span class="badge ${CPN_ST[k][2]}">${T(CPN_ST[k][0],CPN_ST[k][1])}</span>`};
 const canCpn=()=>ADMIN||can('sales',3);
+const cpnKind=c=>c.type==='public'?'public':c.type==='invoice'?'invoice':c.partyId?'customer':'single';
+const CPN_KIND={invoice:['لفاتورة معيّنة','For one invoice'],customer:['لعميل معيّن — مرة وحدة','For one customer — single use'],single:['مرة وحدة — يقبل الإهداء (أي شخص)','Single use — anyone (giftable)'],public:['إنستقرام — مرة لكل عميل','Instagram — once per customer']};
+const cpnKindTxt=c=>{const k=cpnKind(c);return k==='invoice'?T('لفاتورة ','For invoice ')+(c.invoiceNo||''):k==='customer'?T('لعميل: ','Customer: ')+(c.partyName||''):T(CPN_KIND[k][0],CPN_KIND[k][1])};
+function cpnFind(raw){const t=String(raw||'').trim();const m=t.match(/[?&]t=([A-Za-z0-9_-]{16,})/);const L=S.coupons||[];return m?L.find(c=>c.tok===m[1]):L.find(c=>c.code===t.toUpperCase().replace(/\s+/g,''))}
 // discount on products only: no services (installation/programming), no free-text lines (shipping, fees), no earlier coupon
 function cpnAmounts(d,pct){let tx=0,nx=0;for(const l of d.lines||[]){if(!l.productId)continue;const p=S._products.get(l.productId);if(p&&p.service)continue;const t=num(l.total);if(l.noVat)nx+=t;else tx+=t}return {tx:r3(tx*num(pct)/100),nx:r3(nx*num(pct)/100)}}
 async function cpnPublish(c){
   const st=ST();const k=cpnState(c);
-  await db.doc('couponPub/'+c.tok).set({code:c.code,pct:num(c.pct),expires:c.expires||'',state:k,left:c.type==='public'&&num(c.maxUses)>0?Math.max(0,cpnLeft(c)):null,
+  await db.doc('couponPub/'+c.tok).set({kind:cpnKind(c),code:c.code,pct:num(c.pct),expires:c.expires||'',state:k,left:c.type==='public'&&num(c.maxUses)>0?Math.max(0,cpnLeft(c)):null,
     title:c.title||'',company:st.company||'SMART CLICK',companyEn:st.companyEn||'',phone:st.phone||'',logo:String(st.logo||'').length<300000?(st.logo||''):'',updatedAt:nowIso()});
 }
 function newToken(){const a=new Uint8Array(18);crypto.getRandomValues(a);return btoa(String.fromCharCode(...a)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')}
@@ -3863,7 +3874,8 @@ ${dayName(a.date)} ${fdate(a.date)} — ${fTime(a.time)}${a.location?'\n'+a.loca
   dlStart:async o=>{if(!canInst(2))return deny();const d=S._sales.get(o.id);if(d)await W(()=>db.collection('sales').doc(o.id).update({dl:{},dlog:[{at:nowIso(),by:MYID||'',txt:T('بدء تتبع التسليم','Tracking started')}],dlAt:nowIso()}),T('تم ✓','Done ✓'))},
   dlNote:o=>{const d=S._sales.get(o.id);if(d)htmlToPdf(dlNoteHtml(d),`${T('سند تسليم','Delivery note')} ${docNo('sales',d.no)}.pdf`)},
   instF:o=>{Q.inst_f=o.v;render()},
-  cpnF:o=>{Q.cpn_f=o.v;render()},cpnEdit:o=>canCpn()?cpnEdit(o.id):deny(),cpnSave:o=>canCpn()?cpnSave(o.id):deny(),cpnApply:o=>canCpn()?cpnApply(o.id):deny(),cpnUndo:o=>canCpn()?cpnUndo(o.id,o.inv):deny(),
+  cpnF:o=>{Q.cpn_f=o.v;render()},
+  cpnScan:()=>openScanner({title:T('مسح كوبون الخصم','Scan a discount coupon'),onCode:code=>{const c=cpnFind(code);if(c){setTimeout(()=>openSub('coupon',c.id),300);return {ok:true,msg:c.code+' — '+T(CPN_ST[cpnState(c)][0],CPN_ST[cpnState(c)][1])}}return {ok:false,msg:T('ما لقيت كوبون بهالكود','No coupon found')}}}),cpnEdit:o=>canCpn()?cpnEdit(o.id):deny(),cpnSave:o=>canCpn()?cpnSave(o.id):deny(),cpnApply:o=>canCpn()?cpnApply(o.id):deny(),cpnUndo:o=>canCpn()?cpnUndo(o.id,o.inv):deny(),
   cpnCopy:async o=>{const c=(S.coupons||[]).find(x=>x.id===o.id);if(!c)return;try{await navigator.clipboard.writeText(cpnLink(c));toast(T('تم نسخ الرابط ✓','Link copied ✓'))}catch(_){toast(T('انسخ الرابط يدوياً','Copy the link manually'))}},
   cpnToggle:async o=>{if(!canCpn())return deny();const c=(S.coupons||[]).find(x=>x.id===o.id);if(!c)return;await W(async()=>{await db.collection('coupons').doc(c.id).update({off:!c.off,updatedAt:nowIso()});await cpnPublish({...c,off:!c.off})},T('تم ✓','Done ✓'))},
   cpnDel:async o=>{if(!canCpn())return deny();const c=(S.coupons||[]).find(x=>x.id===o.id);if(!c||cpnUses(c))return;if(!(await ask(T('حذف الكوبون؟ رابطه بيوقف.','Delete this coupon? Its link stops working.'),T('حذف','Delete'),true)))return;if(await W(async()=>{await db.collection('coupons').doc(c.id).delete();await db.doc('couponPub/'+c.tok).delete()},T('تم الحذف','Deleted')))back()},

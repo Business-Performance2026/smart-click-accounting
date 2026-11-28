@@ -38,6 +38,7 @@ body{background:radial-gradient(circle at 50% 0%,#12302d,#070d0c 70%)}
 .off{filter:grayscale(1)}.off .code span{text-decoration:line-through;opacity:.6}.off:after{display:none}
 .stamp{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none;z-index:2}
 .stamp b{border:3px solid #e0533a;color:#e0533a;background:rgba(10,10,10,.82);font-size:26px;padding:6px 20px;border-radius:12px;transform:rotate(-10deg)}
+.qr{margin:16px auto 0;background:#fff;border-radius:14px;padding:10px;width:150px;height:150px;box-shadow:0 0 0 3px rgba(212,175,95,.55)}.qr svg,.qr img{width:100%;height:100%;display:block}.qrt{font-size:11.5px;opacity:.7;margin-top:6px}
 .empty{text-align:center;opacity:.7;padding:40px 10px}
 .toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:#f0d38a;color:#1a1405;padding:9px 16px;border-radius:10px;font-size:14px;opacity:0;transition:opacity .2s}
 .toast.on{opacity:1}
@@ -71,11 +72,13 @@ function render(c){
    <div class="ln"></div>
    <div class="lbl">كود الخصم</div>
    <div class="code"><span>${esc(c.code)}</span>${live?'<button class="cpb" id="cp">نسخ</button>':''}</div>
+   ${live?'<div class="qr" id="qr"></div><div class="qrt">وري هالكود عند الدفع</div>':''}
    <div class="info">${c.expires?`📅 صالح إلى <b>${fdate(c.expires)}</b>`:'📅 بدون تاريخ انتهاء'}</div>
    ${live&&c.left!=null?`<div class="left">⏳ باقي ${c.left} ${c.left===1?'كوبون':'كوبونات'} فقط</div>`:''}
    ${live&&w?`<a class="wa" href="${esc(w)}" target="_blank" rel="noopener">استخدمه الحين عبر واتساب</a>`:''}
-   <div class="terms">الخصم على المنتجات فقط ولا يشمل التركيب والبرمجة والشحن · مرة وحدة لكل عميل</div>
+   <div class="terms">الخصم على المنتجات فقط ولا يشمل التركيب والبرمجة والشحن · ${c.kind==='single'?'يُستخدم مرة وحدة، وتقدر تهديه لأي شخص':c.kind==='invoice'||c.kind==='customer'?'خاص لك ويُستخدم مرة وحدة':'مرة وحدة لكل عميل'}</div>
   </div>${live?'':`<div class="stamp"><b>${why}</b></div>`}</div>`;
+  const q=$('#qr');if(q){const sc=document.createElement('script');sc.src='qrcode.js';sc.onload=()=>{try{const g=qrcode(0,'M');g.addData(location.origin+location.pathname+'?t='+token);g.make();q.innerHTML=g.createSvgTag({cellSize:4,margin:0,scalable:true})}catch(e){q.remove()}};sc.onerror=()=>{q.nextElementSibling&&q.nextElementSibling.remove();q.remove()};document.head.appendChild(sc)}
   const b=$('#cp');if(b)b.onclick=async()=>{try{await navigator.clipboard.writeText(c.code);toast('تم نسخ الكود ✓')}catch(_){toast(c.code)}};
 }
 (async()=>{
