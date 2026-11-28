@@ -680,6 +680,7 @@ const dlKey=l=>l.productId||('n:'+norm(l.name));
 function dlItems(d){
   const m=new Map();
   for(const l of d.lines||[]){if(!l.productId||num(l.qty)<=0)continue;const k=dlKey(l);const p=S._products.get(l.productId);
+    if(p&&p.service&&String(p.name||'').trim()==='عقد صيانة سنوي')continue; // a maintenance contract is not something to deliver or install
     const x=m.get(k)||{k,name:l.name,nameEn:l.nameEn||'',desc:l.desc||'',productId:l.productId,svc:!!(p&&p.service),qty:0};x.qty=r3(x.qty+num(l.qty));if(!x.desc&&l.desc)x.desc=l.desc;m.set(k,x)}
   const dl=d.dl||{};
   return [...m.values()].map(x=>{const v=dl[x.k]||{};const i=Math.max(0,Math.min(x.qty,num(v.i)));const r=x.svc?i:Math.max(0,Math.min(x.qty,Math.max(num(v.r),i)));return {...x,r,i}});
@@ -2822,7 +2823,9 @@ function readEditor(){
 }
 function returnableLines(invKind,inv,exceptId){
   const done=returnedQty(inv.id,exceptId);
-  return (inv.lines||[]).map(l=>{const key=l.productId||'n:'+l.name;const used=Math.min(done.get(key)||0,num(l.qty));done.set(key,Math.max(0,(done.get(key)||0)-num(l.qty)));return {productId:l.productId||'',name:l.name,nameEn:l.nameEn||'',...(l.desc?{desc:l.desc}:{}),qty:r3(num(l.qty)-used),price:num(l.price),disc:num(l.disc),discType:l.discType||'p',serials:l.serials||[],warranty:l.warranty||0,...(l.noVat?{noVat:true}:{})}}).filter(l=>l.qty>0.0005);
+  // a coupon is not returned as a line: its discount is folded into the price of each discounted product instead
+  const cp=invKind==='sales'&&inv.coupon?num(inv.coupon.pct)/100:0;const cpF=l=>{if(!cp||!l.productId)return 1;const p=S._products.get(l.productId);return p&&p.service?1:1-cp};const r6=x=>Math.round(x*1e6)/1e6;
+  return (inv.lines||[]).filter(l=>!(invKind==='sales'&&isCouponLine(l))).map(l=>{const key=l.productId||'n:'+l.name;const used=Math.min(done.get(key)||0,num(l.qty));done.set(key,Math.max(0,(done.get(key)||0)-num(l.qty)));return {productId:l.productId||'',name:l.name,nameEn:l.nameEn||'',...(l.desc?{desc:l.desc}:{}),qty:r3(num(l.qty)-used),price:r6(num(l.price)*cpF(l)),disc:(l.discType||'p')==='a'?r6(num(l.disc)*cpF(l)):num(l.disc),discType:l.discType||'p',serials:l.serials||[],warranty:l.warranty||0,...(l.noVat?{noVat:true}:{})}}).filter(l=>l.qty>0.0005);
 }
 function fillFromInvoice(invId){
   if(!E||!invId)return;const k=KIND[E.kind];const inv=S['_'+k.ret].get(invId);if(!inv)return;
@@ -3955,7 +3958,7 @@ const ACT={
   rep:o=>{Q.rep=o.v;render()},
   newDoc:o=>openEditor(o.k,null,newDocData(o.k,o.party)),
   editDoc:o=>{const d=S['_'+o.k].get(o.id);if(d){const c=JSON.parse(JSON.stringify(d));if(!c.lines.length)c.lines.push({productId:'',name:'',qty:1,price:'',disc:0});openEditor(o.k,o.id,c)}},
-  dupDoc:o=>{const d=S['_'+o.k].get(o.id);if(!d)return;const n=newDocData(o.k,d.partyId);Object.assign(n,{partyName:d.partyName,lines:JSON.parse(JSON.stringify(d.lines)),discount:d.discount,discType:d.discType,discPct:d.discPct,vatOn:d.vatOn,vatRate:d.vatRate,notes:d.notes});openEditor(o.k,null,n)},
+  dupDoc:o=>{const d=S['_'+o.k].get(o.id);if(!d)return;const n=newDocData(o.k,d.partyId);Object.assign(n,{partyName:d.partyName,lines:JSON.parse(JSON.stringify((d.lines||[]).filter(l=>!isCouponLine(l)))),discount:d.discount,discType:d.discType,discPct:d.discPct,vatOn:d.vatOn,vatRate:d.vatRate,notes:d.notes});openEditor(o.k,null,n)},
   cancelEdit:async()=>{if(await ask('إلغاء التعديلات غير المحفوظة؟','نعم، إلغاء',true)){back()}},
   addShip:()=>{E.d.lines=readLines();E.d.lines.push({productId:'',name:'شحن',qty:1,price:'',disc:0,noVat:true});renderLines();updTotals();const n=$$('#e-lines .l-price').pop();if(n)n.focus()},
   addLine:()=>{E.d.lines=readLines();E.d.lines.push({productId:'',name:'',qty:1,price:'',disc:0});renderLines();updTotals();const n=$$('#e-lines .l-name').pop();if(n)n.focus()},
@@ -3972,6 +3975,7 @@ const ACT={
       if(o.k==='sales'&&d.quoteId&&S._quotes.get(d.quoteId))await W(()=>db.collection('quotes').doc(d.quoteId).update({status:'open',invoiceId:''}));
       if(o.k==='purchases'&&d.poId&&S._porders.get(d.poId))await W(()=>db.collection('porders').doc(d.poId).update({status:'open',invoiceId:'',invoiceNo:'',updatedAt:nowIso()}));
       if(o.k==='sales'&&d.woId&&S._workorders.get(d.woId))await W(()=>db.collection('workorders').doc(d.woId).update({status:'done',invoiceId:'',invoiceNo:'',updatedAt:nowIso()}));
+      if(o.k==='sales'&&d.coupon&&d.coupon.id){const c=(S.coupons||[]).find(x=>x.id===d.coupon.id);if(c&&(c.uses||[]).some(u=>u.invoiceId===o.id)){const nc={...c,uses:c.uses.filter(u=>u.invoiceId!==o.id)};await W(async()=>{await db.collection('coupons').doc(c.id).update({uses:nc.uses,updatedAt:nowIso()});await cpnPublish(nc)})}}
       back()}
   },
   convert:o=>convertQuote(o.id),convertPO:o=>convertPO(o.id),
@@ -4037,7 +4041,7 @@ ${dayName(a.date)} ${fdate(a.date)} — ${fTime(a.time)}${a.location?'\n'+a.loca
     openEditor('workorders',null,dd,{ctrId:c.id,ctrVisit:i})},
   ctrDone:async o=>{if(!canCtr(2))return deny();const c=(S.contracts||[]).find(x=>x.id===o.id);if(!c)return;const i=num(o.i);
     openModal(`<div class="mh"><h3>✓ ${T('تمت الزيارة','Visit done')} ${i+1}</h3><button class="btn ghost" data-act="closeModal">✕</button></div><label>${T('التاريخ','Date')}<input type="date" id="cv-date" value="${today()}"></label><label>${T('ملاحظة (وش انسوى)','Note (what was done)')}<input id="cv-note" placeholder="${T('تنظيف 8 كاميرات، تغيير محوّل','Cleaned 8 cameras, replaced adapter')}"></label><div class="btns" style="margin-top:12px;justify-content:flex-end"><button class="btn pri" data-act="ctrDoneSave" data-id="${c.id}" data-i="${i}">${T('حفظ','Save')}</button></div>`)},
-  ctrDoneSave:async o=>{const c=(S.contracts||[]).find(x=>x.id===o.id);if(!c)return;const i=num(o.i);const visits=JSON.parse(JSON.stringify(c.visits||[]));visits[i]={...visits[i],done:$('#cv-date').value||today(),note:$('#cv-note').value.trim()};
+  ctrDoneSave:async o=>{if(!canCtr(2))return deny();const c=(S.contracts||[]).find(x=>x.id===o.id);if(!c)return;const i=num(o.i);const visits=JSON.parse(JSON.stringify(c.visits||[]));visits[i]={...visits[i],done:$('#cv-date').value||today(),note:$('#cv-note').value.trim()};
     if(await W(()=>db.collection('contracts').doc(c.id).update({visits,updatedAt:nowIso()}),T('تم ✓','Done ✓')))closeModal()},
   ctrUndone:async o=>{if(!canCtr(2))return deny();const c=(S.contracts||[]).find(x=>x.id===o.id);if(!c)return;const i=num(o.i);const visits=JSON.parse(JSON.stringify(c.visits||[]));visits[i]={...visits[i],done:'',note:''};await W(()=>db.collection('contracts').doc(c.id).update({visits,updatedAt:nowIso()}),T('تم','Done'))},
   ctrRenew:async o=>{if(!canCtr(2))return deny();const c=(S.contracts||[]).find(x=>x.id===o.id);if(!c||c.renewedTo)return;const start=addDays(c.end,1);
