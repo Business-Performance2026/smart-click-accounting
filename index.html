@@ -476,6 +476,7 @@ const NAV=[
  ['custbal','أرصدة العملاء','⚖️','s'],
  ['appointments','المواعيد والزيارات','📅','s'],
  ['workorders','أوامر العمل والتركيب','🛠️','s'],
+ ['contracts','عقود الصيانة','🛡️','s'],
  ['installs','التسليم والتركيب','📦','s'],
  ['warranty','الضمان والأرقام التسلسلية','🛡️','s'],
  ['finance','المالية','💰','h'],
@@ -1536,7 +1537,7 @@ VIEWS.dashboard=()=>{
   ${firstRun?`<div class="card" style="border-color:var(--pri)"><h3>أهلاً بك 👋 لنبدأ</h3><p class="muted" style="margin:0 0 12px">ثلاث خطوات لتجهيز البرنامج:</p><div class="btns"><button class="btn pri" data-act="nav" data-r="settings">١. بيانات الشركة والشعار</button><button class="btn" data-act="nav" data-r="settings">٢. استيراد العملاء والأصناف من دفترة (Excel)</button><button class="btn" data-act="newDoc" data-k="sales">٣. أول فاتورة</button></div></div>`:''}
   <div class="head"><h1>${esc(ST().company||'لوحة التحكم')}</h1></div>
   ${RO?'':quickActions()}
-  ${instCard()}
+  ${instCard()}${ctrHomeCard()}
   <div class="grid g4" style="margin-bottom:14px">
     <div class="stat"><div class="k">مبيعات هذا الشهر</div><div class="v">${money(salesM)}</div><div class="s">${S.sales.filter(inM).length} فاتورة</div></div>
     <div class="stat"><div class="k">المقبوضات هذا الشهر</div><div class="v">${money(colM)}</div></div>
@@ -2129,6 +2130,7 @@ AFTER.reports=()=>{const a=$('#rep-from'),b=$('#rep-to');if(a){a.onchange=()=>{Q
 /* ================= detail pages ================= */
 function renderSub(){
   {const m=sub.type==='doc'?KMOD[sub.k]:sub.type==='party'?sub.col:sub.type==='product'||sub.type==='stocktake'?'products':sub.type==='pay'||sub.type==='account'?'finance':sub.type==='appt'?'appointments':sub.type==='staffu'?'admin':null;if(m&&!can(m,1))return noPerm()}
+  if(sub.type==='contract') return canCtr(1)?contractView(sub.id):noPerm();
   if(sub.type==='coupon') return canCpn()?couponView(sub.id):noPerm();
   if(sub.type==='autocat') return ADMIN?autoCatView():noPerm();
   if(sub.type==='inst') return canInst(1)?instView(sub.id):noPerm();
@@ -2292,6 +2294,102 @@ async function cpnUndo(id,invId){
       await db.collection('sales').doc(d.id).update({lines,sub:cc.sub,discount:cc.discount,vatBase:cc.vatBase,vat:cc.vat,total:cc.total,coupon:null,updatedAt:nowIso(),updatedBy:MYID||''})}
     const nc={...c,uses:(c.uses||[]).filter(u=>u.invoiceId!==invId)};await db.collection('coupons').doc(c.id).update({uses:nc.uses,updatedAt:nowIso()});await cpnPublish(nc);
   },T('تم إلغاء الكوبون من الفاتورة ✓','Coupon removed ✓'));
+}
+/* ---------- maintenance contracts (own collection) ---------- */
+const CTR_NAME='عقد صيانة سنوي';
+const canCtr=l=>ADMIN||can('sales',l||1);
+const ctrEnd=st=>addDays(addMonths(st,12),-1);
+function ctrState(c){if(c.status==='cancelled')return 'cancelled';if(c.renewedTo)return 'renewed';const t=today();if(c.start>t)return 'upcoming';if(c.end<t)return 'ended';if(c.end<=addDays(t,30))return 'ending';return 'active'}
+const CTR_ST={active:['شغّال','Active','b-green'],ending:['ينتهي قريب','Ending soon','b-amber'],ended:['منتهي','Ended','b-red'],renewed:['مُجدّد','Renewed','b-pri'],upcoming:['يبدأ قريب','Starts soon','b-pri'],cancelled:['ملغي','Cancelled','']};
+const ctrBadgeSt=c=>{const k=ctrState(c);return `<span class="badge ${CTR_ST[k][2]}">${T(CTR_ST[k][0],CTR_ST[k][1])}</span>`};
+const ctrWO=(c,i)=>S.workorders.filter(w=>w.ctrId===c.id&&num(w.ctrVisit)===i&&w.status!=='cancelled');
+function visitState(c,i){const v=(c.visits||[])[i]||{};if(v.done)return 'done';const wo=ctrWO(c,i);if(wo.some(w=>w.status==='done'||w.status==='invoiced'))return 'done';if(wo.length)return 'scheduled';const t=today();if(v.due<t)return 'late';if(v.due<=addDays(t,7))return 'due';return 'later'}
+const VST={done:['تمت ✓','Done ✓','b-green'],scheduled:['أمر عمل مفتوح','Job open','b-pri'],late:['متأخرة','Overdue','b-red'],due:['هالأسبوع','This week','b-amber'],later:['قادمة','Upcoming','']};
+const ctrInv=c=>c.invId&&S._sales.get(c.invId)||S.sales.find(x=>x.ctrId===c.id);
+function ctrAlerts(){const out={visits:[],ending:[]};for(const c of S.contracts||[]){const st=ctrState(c);if(st==='cancelled'||st==='renewed')continue;
+  (c.visits||[]).forEach((v,i)=>{const k=visitState(c,i);if(k==='late'||k==='due')out.visits.push({c,i,v,k})});if(st==='ending'||st==='ended')out.ending.push(c)}return out}
+function ctrHomeCard(){
+  if(!canCtr(1)||!(S.contracts||[]).length)return '';const a=ctrAlerts();const live=(S.contracts||[]).filter(c=>['active','ending','upcoming'].includes(ctrState(c))).length;
+  if(!a.visits.length&&!a.ending.length)return '';
+  return `<a class="card" href="#contracts" data-act="nav" data-r="contracts" style="display:flex;align-items:center;gap:12px;text-decoration:none;color:inherit"><span style="font-size:26px">🛡️</span><div style="flex:1"><b>${T('عقود الصيانة','Maintenance contracts')}</b><div class="muted" style="font-size:13px">${a.visits.length?`${T('زيارات مستحقة','Visits due')}: <span class="num">${a.visits.length}</span>`:''}${a.visits.length&&a.ending.length?' · ':''}${a.ending.length?`${T('عقود للتجديد','To renew')}: <span class="num">${a.ending.length}</span>`:''} · ${T('شغّالة','Active')} <span class="num">${live}</span></div></div><span class="muted">‹</span></a>`;
+}
+function ctrPartyCard(pid){const L=(S.contracts||[]).filter(c=>c.partyId===pid&&c.status!=='cancelled').sort((a,b)=>String(b.start).localeCompare(String(a.start)));if(!L.length||!canCtr(1))return '';const c=L[0];
+  return `<div class="card" data-act="openSub" data-type="contract" data-id="${c.id}" style="cursor:pointer;display:flex;align-items:center;gap:10px;padding:10px 14px"><span style="font-size:22px">🛡️</span><div style="flex:1"><b>${T('عقد صيانة','Maintenance contract')}</b> <span class="muted num" style="font-size:13px">${fdate(c.start)} → ${fdate(c.end)}</span></div>${ctrBadgeSt(c)}</div>`}
+VIEWS.contracts=()=>{
+  if(!canCtr(1))return noPerm();
+  const f=Q.ctr_f||'live';let arr=[...(S.contracts||[])].sort((a,b)=>String(a.end).localeCompare(String(b.end)));
+  const grp={live:c=>['active','ending','upcoming'].includes(ctrState(c)),renew:c=>['ending','ended'].includes(ctrState(c)),all:()=>true};
+  const cnt=k=>arr.filter(grp[k]).length;arr=arr.filter(grp[f]);
+  const q=norm(Q.ctr||'');if(q)arr=arr.filter(c=>norm(c.partyName).includes(q));
+  const a=ctrAlerts();const yr=(S.contracts||[]).filter(c=>['active','ending'].includes(ctrState(c))).reduce((s,c)=>s+num(c.price),0);
+  return `<div class="head"><h1>🛡️ ${T('عقود الصيانة','Maintenance contracts')}</h1>${canCtr(2)&&!RO?`<button class="btn pri" data-act="ctrEdit">+ ${T('عقد جديد','New contract')}</button>`:''}</div>
+  ${S.contractsErr?`<div class="card" style="border-color:#f1b9ac;background:#fff6f3">⚠️ ${T('قسم العقود يحتاج رفع قواعد قاعدة البيانات مرة وحدة: firebase deploy --only firestore:rules','Contracts need a one-time rules deploy: firebase deploy --only firestore:rules')}</div>`:''}
+  <div class="grid g2" style="margin-bottom:10px"><div class="card" style="margin:0"><div class="muted" style="font-size:12.5px">${T('عقود شغّالة','Active contracts')}</div><b class="num" style="font-size:22px">${cnt('live')}</b></div>${NOPRICE()?'':`<div class="card" style="margin:0"><div class="muted" style="font-size:12.5px">${T('قيمة العقود الشغّالة','Active contract value')}</div><b class="num" style="font-size:22px">${fmt(yr)}</b></div>`}</div>
+  ${a.visits.length?`<div class="card" style="border-color:#f3d38b"><h3>🔔 ${T('زيارات مستحقة','Visits due')}</h3><div class="list" style="border:0">${a.visits.sort((x,y)=>x.v.due.localeCompare(y.v.due)).map(x=>`<div class="item" data-act="openSub" data-type="contract" data-id="${x.c.id}"><div class="m"><div class="t" translate="no" dir="auto">${esc(x.c.partyName)}</div><div class="d">${T('الزيارة','Visit')} <span class="num">${x.i+1}</span> · <span class="num">${fdate(x.v.due)}</span></div></div><span class="badge ${VST[x.k][2]}">${T(VST[x.k][0],VST[x.k][1])}</span></div>`).join('')}</div></div>`:''}
+  <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">${[['live',T('الشغّالة','Active')],['renew',T('للتجديد','To renew')],['all',T('الكل','All')]].map(([k,l])=>`<button class="btn sm ${f===k?'pri':''}" data-act="ctrF" data-v="${k}">${l} <span class="num">(${cnt(k)})</span></button>`).join('')}</div>
+  <input class="search" style="width:100%;margin-bottom:10px" placeholder="${T('بحث باسم العميل','Search customer')}" value="${esc(Q.ctr||'')}" oninput="Q.ctr=this.value;render()">
+  ${arr.length?`<div class="list">${arr.map(c=>`<div class="item" data-act="openSub" data-type="contract" data-id="${c.id}"><div class="m"><div class="t" translate="no" dir="auto">${esc(c.partyName)}</div><div class="d"><span class="num">${fdate(c.start)} → ${fdate(c.end)}</span>${NOPRICE()?'':` · <span class="num">${fmt(c.price)}</span>`} · ${T('زيارات','visits')} <span class="num">${(c.visits||[]).filter((v,i)=>visitState(c,i)==='done').length}/${(c.visits||[]).length}</span></div></div>${ctrBadgeSt(c)}</div>`).join('')}</div>`:`<div class="empty">${T('ما في عقود هنا.','No contracts here.')}</div>`}`;
+};
+function contractView(id){
+  const c=(S.contracts||[]).find(x=>x.id===id);if(!c)return `${backBtn}<div class="empty">${S.contractsOk?T('غير موجود','Not found'):'<span class="spin"></span>'}</div>`;
+  const inv=ctrInv(c);const st=ctrState(c);const cu=S._customers.get(c.partyId);const ed=canCtr(2)&&!RO;
+  const paid=inv?(derive().paid.get(inv.id)||0):0;
+  const renewMsg=`${ST().company||'SMART CLICK'}\n${T('عميلنا العزيز/','Dear customer ')} ${c.partyName}\n${T('نود تذكيركم إن عقد صيانة نظامكم السنوي ينتهي بتاريخ','Your annual maintenance contract ends on')} ${fdate(c.end)}.\n${T('للتجديد سنة جديدة (زيارتين صيانة) تواصلوا معنا. شكراً لثقتكم.','Reply to renew for another year (two maintenance visits). Thank you.')}`;
+  return `<div class="head">${backBtn}<h2>🛡️ ${T('عقد صيانة','Maintenance contract')}</h2>${ctrBadgeSt(c)}</div>
+  <div class="card"><div class="kv">
+   <span>${T('العميل','Customer')}</span><span><a href="#" data-act="openSub" data-type="party" data-col="customers" data-id="${c.partyId}" translate="no" dir="auto">${esc(c.partyName)}</a></span>
+   <span>${T('المدة','Period')}</span><span class="num">${fdate(c.start)} → ${fdate(c.end)}</span>
+   ${NOPRICE()?'':`<span>${T('قيمة العقد','Contract value')}</span><b class="num">${fmt(c.price)}</b>`}
+   ${c.note?`<span>${T('ملاحظة','Note')}</span><span dir="auto">${esc(c.note)}</span>`:''}
+   ${NOPRICE()?'':`<span>${T('الفاتورة','Invoice')}</span><span>${inv?`<a href="#" data-act="openSub" data-type="doc" data-k="sales" data-id="${inv.id}" class="num">${docNo('sales',inv.no)}</a> · ${paid>=num(inv.total)-0.0005?`<span class="badge b-green">${T('مدفوعة','Paid')}</span>`:`<span class="badge b-amber">${T('باقي','Due')} <span class="num">${fmt(num(inv.total)-paid)}</span></span>`}`:`<span class="muted">${T('ما انعملت بعد','Not created yet')}</span>`}</span>`}
+   ${c.renewedFrom?`<span>${T('تجديد لعقد','Renewal of')}</span><span><a href="#" data-act="openSub" data-type="contract" data-id="${c.renewedFrom}">${T('العقد السابق','previous contract')}</a></span>`:''}
+   ${c.renewedTo?`<span>${T('تم التجديد','Renewed')}</span><span><a href="#" data-act="openSub" data-type="contract" data-id="${c.renewedTo}">${T('العقد الجديد','new contract')}</a></span>`:''}
+  </div>
+  ${ed&&!inv&&st!=='cancelled'&&can('sales',2)?`<div class="btns" style="margin-top:10px"><button class="btn pri" data-act="ctrInvoice" data-id="${c.id}">🧾 ${T('إنشاء فاتورة العقد','Create contract invoice')}</button></div>`:''}</div>
+  <div class="card"><h3>🔧 ${T('زيارات الصيانة','Maintenance visits')}</h3><div class="list" style="border:0">${(c.visits||[]).map((v,i)=>{const k=visitState(c,i);const wo=ctrWO(c,i);return `<div class="item" style="cursor:default;flex-wrap:wrap"><div class="m"><div class="t">${T('الزيارة','Visit')} <span class="num">${i+1}</span> · <span class="num">${fdate(v.due)}</span></div><div class="d">${wo.map(w=>`<a href="#" data-act="openSub" data-type="doc" data-k="workorders" data-id="${w.id}" class="num">${docNo('workorders',w.no)}</a>`).join(' ')}${v.done?` ${T('تمت','done')} <span class="num">${fdate(v.done)}</span>`:''}${v.note?` · ${esc(v.note)}`:''}</div></div><span class="badge ${VST[k][2]}">${T(VST[k][0],VST[k][1])}</span>
+     ${ed&&st!=='cancelled'&&k!=='done'?`<div class="btns" style="width:100%;margin-top:6px">${!wo.length&&can('workorders',2)?`<button class="btn sm" data-act="ctrWO" data-id="${c.id}" data-i="${i}">🛠️ ${T('أمر عمل للفني','Job for technician')}</button>`:''}<button class="btn sm" data-act="ctrDone" data-id="${c.id}" data-i="${i}">✓ ${T('تمت الزيارة','Mark done')}</button></div>`:''}
+     ${ed&&v.done?`<div class="btns" style="width:100%;margin-top:6px"><button class="btn sm" data-act="ctrUndone" data-id="${c.id}" data-i="${i}">${T('تراجع','Undo')}</button></div>`:''}</div>`}).join('')}</div></div>
+  ${ed&&st!=='cancelled'&&!c.renewedTo?`<div class="card"><h3>🔁 ${T('التجديد','Renewal')}</h3><p class="muted" style="margin:0 0 8px;font-size:13px">${T('التجديد يسوي عقد جديد يبدأ بعد نهاية هذا العقد بيوم، بنفس السعر (تقدر تغيره).','Renewal creates a new contract starting the day after this one ends, at the same price (editable).')}</p><div class="btns">${waLink(cu&&cu.phone,renewMsg)?`<a class="btn" href="${esc(waLink(cu&&cu.phone,renewMsg))}" target="_blank" rel="noopener">${T('رسالة تجديد واتساب','WhatsApp renewal message')}</a>`:''}<button class="btn pri" data-act="ctrRenew" data-id="${c.id}">🔁 ${T('تجديد العقد','Renew contract')}</button></div></div>`:''}
+  ${ed?`<div class="btns"><button class="btn" data-act="ctrEdit" data-id="${c.id}">✏️ ${T('تعديل','Edit')}</button>${st!=='cancelled'?`<button class="btn red" data-act="ctrCancel" data-id="${c.id}">${T('إلغاء العقد','Cancel contract')}</button>`:''}</div>`:''}`;
+}
+function ctrEdit(id){
+  const c=id?(S.contracts||[]).find(x=>x.id===id):null;const v=c||{start:today(),price:''};
+  openModal(`<div class="mh"><h3>🛡️ ${c?T('تعديل عقد صيانة','Edit contract'):T('عقد صيانة جديد','New maintenance contract')}</h3><button class="btn ghost" data-act="closeModal">✕</button></div>
+   <div class="grid g2">
+    <label style="grid-column:1/-1">${T('العميل','Customer')}<input id="ct-party" list="dl-ct-cust" value="${esc(v.partyName||'')}"><datalist id="dl-ct-cust">${S.customers.map(x=>`<option value="${esc(x.name)}">`).join('')}</datalist></label>
+    <label>${T('تاريخ البداية','Start date')}<input id="ct-start" type="date" value="${esc(v.start||today())}"></label>
+    <label>${T('قيمة العقد للسنة','Price per year')}<input id="ct-price" inputmode="decimal" value="${esc(v.price)}" placeholder="0.000"></label>
+    <label style="grid-column:1/-1">${T('ملاحظة (مثلاً عدد الكاميرات)','Note (e.g. number of cameras)')}<input id="ct-note" value="${esc(v.note||'')}" placeholder="${T('8 كاميرات + NVR','8 cameras + NVR')}"></label>
+   </div>
+   <p class="muted" style="font-size:12.5px">${T('العقد سنة كاملة، فيه زيارتين: بعد 6 شهور وبعد 12 شهر من البداية.','One year, two visits: 6 and 12 months after the start.')}</p>
+   ${c?'':`<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="ct-inv" checked> ${T('افتح فاتورة العقد بعد الحفظ','Open the contract invoice after saving')}</label>`}
+   <div class="btns" style="margin-top:12px;justify-content:flex-end"><button class="btn" data-act="closeModal">${T('إلغاء','Cancel')}</button><button class="btn pri" data-act="ctrSave" data-id="${c?c.id:''}">${T('حفظ','Save')}</button></div>`);
+}
+async function ctrSave(id){
+  const old=id?(S.contracts||[]).find(x=>x.id===id):null;
+  const party=partyByName('customers',$('#ct-party').value.trim());if(!party){toast(T('اختر العميل من القائمة','Pick the customer from the list'),3500);return}
+  const start=$('#ct-start').value;if(!start){toast(T('حدد تاريخ البداية','Pick a start date'));return}
+  const price=r3(num($('#ct-price').value));if(!(price>0)){toast(T('اكتب قيمة العقد','Enter the contract price'));return}
+  const visits=[addMonths(start,6),ctrEnd(start)].map((due,i)=>({due,done:old&&old.start===start&&old.visits&&old.visits[i]?old.visits[i].done||'':'',note:old&&old.start===start&&old.visits&&old.visits[i]?old.visits[i].note||'':''}));
+  const body={partyId:party.id,partyName:party.name,start,end:ctrEnd(start),price,note:$('#ct-note').value.trim(),visits,updatedAt:nowIso()};
+  const wantInv=!old&&$('#ct-inv')&&$('#ct-inv').checked;let newId='';
+  const ok=await W(async()=>{if(old){await db.collection('contracts').doc(id).update(body)}else{const r=db.collection('contracts').doc();newId=r.id;await r.set({...body,status:'active',renewedFrom:'',renewedTo:'',invId:'',invNo:'',createdAt:nowIso(),createdBy:MYID||''})}},T('تم الحفظ ✓','Saved ✓'));
+  if(!ok)return;closeModal();
+  if(newId){if(wantInv&&can('sales',2))setTimeout(()=>ctrInvoice(newId,{...body,id:newId}),300);else setTimeout(()=>openSub('contract',newId),300)}
+}
+async function ctrProduct(){
+  let p=S.products.find(x=>norm(x.name)===norm(CTR_NAME));if(p)return p;
+  const ref=db.collection('products').doc();
+  const body={name:CTR_NAME,nameEn:'Annual maintenance contract',code:'',unit:T('سنة','year'),price:0,cost:0,opening:0,minQty:0,category:CATS.find(x=>x.includes('التركيب'))||'',service:true,noVat:false,trackSerial:false,warrantyMonths:0,
+    desc:'زيارتين صيانة خلال السنة: تنظيف الكاميرات، فحص التسجيل والهارديسك، فحص الشبكة والراوتر، تحديث النظام والتطبيق.',createdAt:nowIso(),createdBy:MYID||'',updatedAt:nowIso()};
+  await ref.set(body);return {...body,id:ref.id};
+}
+async function ctrInvoice(id,cc){
+  const c=cc||(S.contracts||[]).find(x=>x.id===id);if(!c)return;if(!can('sales',2))return deny();
+  let p;try{p=await ctrProduct()}catch(e){toast(T('ما قدرت أسوي صنف العقد: ','Could not create the contract item: ')+(e&&e.message||e),4000);return}
+  const dd=newDocData('sales',c.partyId);dd.date=c.start<=today()?c.start:today();
+  dd.lines=[{productId:p.id,name:p.name,nameEn:p.nameEn||'',desc:`${T('من','From')} ${fdate(c.start)} ${T('إلى','to')} ${fdate(c.end)} — ${T('زيارتين صيانة','two maintenance visits')}${c.note?' — '+c.note:''}`,qty:1,price:num(c.price),disc:0,discType:'p'}];
+  openEditor('sales',null,dd,{ctrId:c.id});
 }
 VIEWS.installs=()=>{
   const f=Q.inst_f||'open';const q=norm(Q.inst||'');
@@ -2468,7 +2566,7 @@ function partyView(col,id){
   const wa=waLink(p.phone,`${ST().company||''}\nعميلنا العزيز/ ${p.name}\nرصيد حسابكم: ${fmt(bal)} ${ST().currency}`);
   const docs=isC?S.sales.filter(x=>x.partyId===id):S.purchases.filter(x=>x.partyId===id);
   const quotes=isC?S.quotes.filter(x=>x.partyId===id):S.porders.filter(x=>x.partyId===id).sort((a,b)=>(b.date||'').localeCompare(a.date||''));
-  return `<div class="head">${backBtn}<h2 translate="no">${esc(p.name)}${p.nameEn?` <span class="muted" style="font-size:14px;font-weight:400" dir="ltr">${esc(p.nameEn)}</span>`:''}</h2></div>
+  return `<div class="head">${backBtn}<h2 translate="no">${esc(p.name)}${p.nameEn?` <span class="muted" style="font-size:14px;font-weight:400" dir="ltr">${esc(p.nameEn)}</span>`:''}</h2></div>${isC?ctrPartyCard(id):''}
   <div class="btns" style="margin-bottom:12px">
    ${RO?'':isC?`<button class="btn pri" data-act="newDoc" data-k="sales" data-party="${id}">+ فاتورة</button><button class="btn" data-act="newDoc" data-k="quotes" data-party="${id}">+ عرض سعر</button><button class="btn" data-act="newPay" data-t="in" data-party="${id}" data-pt="customer">+ سند قبض</button>`:`<button class="btn pri" data-act="newDoc" data-k="purchases" data-party="${id}">+ فاتورة مشتريات</button><button class="btn" data-act="newDoc" data-k="porders" data-party="${id}">+ ${T('أمر شراء','Purchase order')}</button><button class="btn" data-act="newPay" data-t="out" data-party="${id}" data-pt="supplier">+ سند صرف</button>`}
    ${RO?'':`<button class="btn" data-act="editParty" data-col="${col}" data-id="${id}">✏️ تعديل</button>`}
@@ -2795,7 +2893,7 @@ async function saveDoc(then){
     let id=E.id,no;
     if(isRet(kind)){body.invoiceId=d.invoiceId||'';body.invoiceNo=d.invoiceNo||'';body.due=''}
     if(isWO(kind)){Object.assign(body,{time:d.time||'',location:d.location||'',techs:d.techs||[]})}
-    if(id){const old=S['_'+kind].get(id)||{};Object.assign(body,{no:old.no,createdAt:old.createdAt||nowIso(),createdBy:old.createdBy||'',status:old.status||(isWO(kind)?'new':'open'),quoteId:old.quoteId||''});if(old.poId)body.poId=old.poId;if(old.woId)body.woId=old.woId;for(const f of ['dl','dlog','dlAt','migrated','invId','invNo','coupon'])if(old[f]!=null)body[f]=old[f];if(isWO(kind))Object.assign(body,{result:old.result||'',invoiceId:old.invoiceId||'',apptId:old.apptId||''});if(!isRet(kind))body.invoiceId=old.invoiceId||'';else body.settle=old.settle||'credit';
+    if(id){const old=S['_'+kind].get(id)||{};Object.assign(body,{no:old.no,createdAt:old.createdAt||nowIso(),createdBy:old.createdBy||'',status:old.status||(isWO(kind)?'new':'open'),quoteId:old.quoteId||''});if(old.poId)body.poId=old.poId;if(old.woId)body.woId=old.woId;for(const f of ['dl','dlog','dlAt','migrated','invId','invNo','coupon','ctrId','ctrVisit'])if(old[f]!=null)body[f]=old[f];if(isWO(kind))Object.assign(body,{result:old.result||'',invoiceId:old.invoiceId||'',apptId:old.apptId||''});if(!isRet(kind))body.invoiceId=old.invoiceId||'';else body.settle=old.settle||'credit';
       await db.collection(kind).doc(id).set(body);no=old.no;
       // keep linked vouchers consistent with the edited document
       if((old.partyId||'')!==(body.partyId||'')||(old.partyName||'')!==body.partyName){
@@ -2809,6 +2907,8 @@ async function saveDoc(then){
       Object.assign(body,{no,createdAt:nowIso(),createdBy:MYID||'',status:isWO(kind)?(d.due?'scheduled':'new'):'open',quoteId:E.quoteId||''});
       if(isWO(kind)){body.apptId=E.apptId||'';body.result='';if(E.invId&&S._sales.get(E.invId)){body.invId=E.invId;body.invNo=docNo('sales',S._sales.get(E.invId).no)}}
       if(kind==='sales'&&E.woId)body.woId=E.woId;
+      if(kind==='sales'&&E.ctrId)body.ctrId=E.ctrId;
+      if(isWO(kind)&&E.ctrId){body.ctrId=E.ctrId;body.ctrVisit=num(E.ctrVisit)}
       if(kind==='sales'&&!E.woId&&!d.migrated){const tmp={...body,dl:{}};const dl={};if(dlChoice==='recv'||dlChoice==='done')for(const x of dlItems(tmp))dl[x.k]={r:x.qty,i:dlChoice==='done'||x.svc&&dlChoice==='done'?x.qty:0};body.dl=dl;body.dlog=dlChoice&&dlChoice!=='none'?[{at:nowIso(),by:MYID||'',txt:dlChoice==='done'?T('استلم كل البنود وتم التركيب (عند إنشاء الفاتورة)','All delivered & installed (at invoice creation)'):T('استلم كل البنود (عند إنشاء الفاتورة)','All delivered (at invoice creation)')}]:[]}
       if(kind==='purchases'&&E.poId)body.poId=E.poId;
       if(!isRet(kind))body.invoiceId='';else body.settle=settle;
@@ -2816,6 +2916,7 @@ async function saveDoc(then){
       if(isRet(kind)&&settle==='refund'&&body.total>0)await createRefund(kind,id,no,body,method,accId);
       if(kind==='purchases'&&E.poId&&S._porders.get(E.poId)){await db.collection('porders').doc(E.poId).update({status:'received',invoiceId:id,invoiceNo:docNo('purchases',no),updatedAt:nowIso()})}
       if(E.quoteId&&!isWO(kind)){await db.collection('quotes').doc(E.quoteId).update({status:'converted',invoiceId:id,updatedAt:nowIso()})}
+      if(kind==='sales'&&E.ctrId&&(S.contracts||[]).some(x=>x.id===E.ctrId)){try{await db.collection('contracts').doc(E.ctrId).update({invId:id,invNo:docNo('sales',no),updatedAt:nowIso()})}catch(e){console.warn(e)}}
       if(kind==='sales'&&E.woId&&S._workorders.get(E.woId)){await db.collection('workorders').doc(E.woId).update({status:'invoiced',invoiceId:id,invoiceNo:docNo('sales',no),updatedAt:nowIso()})}
       if(paidAmt>0&&(kind==='sales'||kind==='purchases')){
         const t=kind==='sales'?'in':'out';
@@ -3333,7 +3434,7 @@ const can=(m,l=1)=>m==='admin'?ADMIN:lvl(m)>=l;
 function deny(){toast('🔒 '+T('ليس لديك صلاحية','You do not have permission'),3000);return false}
 const KMOD={sales:'sales',sreturns:'sales',quotes:'quotes',purchases:'purchases',preturns:'purchases',porders:'porders',workorders:'workorders'};
 const ROUTE_MOD={sales:'sales',sreturns:'sales',quotes:'quotes',purchases:'purchases',preturns:'purchases',porders:'porders',customers:'customers','+customer':'customers',custbal:'customers',suppliers:'suppliers',supbal:'suppliers',products:'products',warranty:'workorders',accounts:'finance',receipts:'finance',payouts:'finance',expenses:'finance',appointments:'appointments',workorders:'workorders',reports:'reports',activity:'admin',staff:'admin','+staff':'admin',requests:'admin'};
-function routeOk(r){if(r==='installs')return canInst(1);if(r==='coupons')return canCpn();const m=ROUTE_MOD[r];if(!m)return true;if(r==='+customer')return can('customers',2);return can(m,1)}
+function routeOk(r){if(r==='installs')return canInst(1);if(r==='coupons')return canCpn();if(r==='contracts')return canCtr(1);const m=ROUTE_MOD[r];if(!m)return true;if(r==='+customer')return can('customers',2);return can(m,1)}
 const stampFor=kind=>{const s=ST();return !!s.stamp&&!s.stampOff&&(kind==='sales'||kind==='quotes')&&(ADMIN||can(kind,3))};
 const canInst=(l=1)=>can('install',l)||can('sales',l);
 const NOPRICE=()=>!ADMIN&&!['sales','quotes','purchases','porders','finance'].some(m=>can(m,1));
@@ -3577,6 +3678,7 @@ function startData(){
       schedule();
     },e=>{if(c==='sreturns'||c==='preturns'||c==='appointments'||c==='workorders'||c==='porders'){console.warn(c,e);S.ready.add(c);S.rulesOld=true;renderShell();schedule();return}onErr(c)(e)});
   });
+  try{db.collection('contracts').onSnapshot(snap=>{S.contracts=snap.docs.map(x=>({...x.data(),id:x.id}));S.contractsOk=true;schedule()},e=>{console.warn('contracts',e);S.contracts=S.contracts||[];S.contractsErr=(e&&e.code)||'err';if(route==='contracts'||(sub&&sub.type==='contract'))schedule()})}catch(e){console.warn(e)}
   try{db.collection('coupons').onSnapshot(snap=>{S.coupons=snap.docs.map(x=>({...x.data(),id:x.id}));S.couponsOk=true;if(route==='coupons'||(sub&&sub.type==='coupon'))schedule()},e=>{console.warn('coupons',e);S.coupons=S.coupons||[];S.couponsErr=(e&&e.code)||'err';if(route==='coupons'||(sub&&sub.type==='coupon'))schedule()})}catch(e){console.warn(e)}
   db.doc('meta/settings').onSnapshot(s=>{const local=s.metadata&&s.metadata.hasPendingWrites;const prev=S.settings||{};S.settings=s.exists?s.data():{};S.settingsReady=true;schedule();const PF=['company','companyEn','crNo','vatNo','phone','email','address','city','postal','currency','terms','bank','logo','printLang','printImages','vatRate'];if(local&&!RO&&PF.some(k=>JSON.stringify(prev[k])!==JSON.stringify(S.settings[k]))){S.customers.filter(c=>c.portalToken).forEach(c=>queuePortalSync(c.id))}},onErr('settings'));
   if(ADMIN)db.collection('activity').recent('at',500,list=>{S.activity=list;if(route==='activity'&&!sub&&!E)schedule()},e=>{console.warn('activity',e&&e.code);S.activityErr=true;if(route==='activity')schedule()});
@@ -3875,6 +3977,22 @@ ${dayName(a.date)} ${fdate(a.date)} — ${fTime(a.time)}${a.location?'\n'+a.loca
   dlNote:o=>{const d=S._sales.get(o.id);if(d)htmlToPdf(dlNoteHtml(d),`${T('سند تسليم','Delivery note')} ${docNo('sales',d.no)}.pdf`)},
   instF:o=>{Q.inst_f=o.v;render()},
   cpnF:o=>{Q.cpn_f=o.v;render()},
+  ctrF:o=>{Q.ctr_f=o.v;render()},ctrEdit:o=>canCtr(2)?ctrEdit(o.id):deny(),ctrSave:o=>canCtr(2)?ctrSave(o.id):deny(),ctrInvoice:o=>ctrInvoice(o.id),
+  ctrWO:o=>{if(!can('workorders',2))return deny();const c=(S.contracts||[]).find(x=>x.id===o.id);if(!c)return;const i=num(o.i);const v=c.visits[i];const cu=S._customers.get(c.partyId);
+    const dd=newDocData('workorders',c.partyId);Object.assign(dd,{due:v.due>=today()?v.due:today(),ref:T('زيارة صيانة ','Maintenance visit ')+(i+1)+T(' — عقد صيانة سنوي',' — annual contract')+(c.note?' ('+c.note+')':''),location:cu?[cu.city,cu.address].filter(Boolean).join(' — '):'',techs:MYID?[MYID]:[],lines:[{productId:'',name:T('زيارة صيانة ضمن العقد','Maintenance visit (contract)'),qty:1,price:0,disc:0,discType:'p'}]});
+    openEditor('workorders',null,dd,{ctrId:c.id,ctrVisit:i})},
+  ctrDone:async o=>{if(!canCtr(2))return deny();const c=(S.contracts||[]).find(x=>x.id===o.id);if(!c)return;const i=num(o.i);
+    openModal(`<div class="mh"><h3>✓ ${T('تمت الزيارة','Visit done')} ${i+1}</h3><button class="btn ghost" data-act="closeModal">✕</button></div><label>${T('التاريخ','Date')}<input type="date" id="cv-date" value="${today()}"></label><label>${T('ملاحظة (وش انسوى)','Note (what was done)')}<input id="cv-note" placeholder="${T('تنظيف 8 كاميرات، تغيير محوّل','Cleaned 8 cameras, replaced adapter')}"></label><div class="btns" style="margin-top:12px;justify-content:flex-end"><button class="btn pri" data-act="ctrDoneSave" data-id="${c.id}" data-i="${i}">${T('حفظ','Save')}</button></div>`)},
+  ctrDoneSave:async o=>{const c=(S.contracts||[]).find(x=>x.id===o.id);if(!c)return;const i=num(o.i);const visits=JSON.parse(JSON.stringify(c.visits||[]));visits[i]={...visits[i],done:$('#cv-date').value||today(),note:$('#cv-note').value.trim()};
+    if(await W(()=>db.collection('contracts').doc(c.id).update({visits,updatedAt:nowIso()}),T('تم ✓','Done ✓')))closeModal()},
+  ctrUndone:async o=>{if(!canCtr(2))return deny();const c=(S.contracts||[]).find(x=>x.id===o.id);if(!c)return;const i=num(o.i);const visits=JSON.parse(JSON.stringify(c.visits||[]));visits[i]={...visits[i],done:'',note:''};await W(()=>db.collection('contracts').doc(c.id).update({visits,updatedAt:nowIso()}),T('تم','Done'))},
+  ctrRenew:async o=>{if(!canCtr(2))return deny();const c=(S.contracts||[]).find(x=>x.id===o.id);if(!c||c.renewedTo)return;const start=addDays(c.end,1);
+    if(!(await ask(`${T('تجديد عقد','Renew contract for')} ${esc(c.partyName)}<br>${T('من','From')} <span class="num">${fdate(start)}</span> ${T('إلى','to')} <span class="num">${fdate(ctrEnd(start))}</span>${NOPRICE()?'':`<br>${T('بنفس السعر','Same price')} <span class="num">${fmt(c.price)}</span>`}`,T('تجديد','Renew'))))return;
+    const r=db.collection('contracts').doc();const nb={partyId:c.partyId,partyName:c.partyName,start,end:ctrEnd(start),price:num(c.price),note:c.note||'',visits:[addMonths(start,6),ctrEnd(start)].map(due=>({due,done:'',note:''})),status:'active',renewedFrom:c.id,renewedTo:'',invId:'',invNo:'',createdAt:nowIso(),createdBy:MYID||'',updatedAt:nowIso()};
+    const ok=await W(async()=>{await r.set(nb);await db.collection('contracts').doc(c.id).update({renewedTo:r.id,updatedAt:nowIso()})},T('تم التجديد ✓','Renewed ✓'));
+    if(ok){if(can('sales',2))setTimeout(()=>ctrInvoice(r.id,{...nb,id:r.id}),300);else setTimeout(()=>openSub('contract',r.id),300)}},
+  ctrCancel:async o=>{if(!canCtr(2))return deny();const c=(S.contracts||[]).find(x=>x.id===o.id);if(!c)return;if(!(await ask(T('إلغاء العقد؟ الفاتورة (إذا موجودة) ما تنحذف، احذفها أو سوّ لها مرتجع إذا تبي.','Cancel this contract? Its invoice (if any) is not deleted.'),T('إلغاء العقد','Cancel contract'),true,T('رجوع','Back'))))return;
+    await W(async()=>{await db.collection('contracts').doc(c.id).update({status:'cancelled',updatedAt:nowIso()});if(c.renewedFrom){const p=(S.contracts||[]).find(x=>x.id===c.renewedFrom);if(p&&p.renewedTo===c.id)await db.collection('contracts').doc(p.id).update({renewedTo:'',updatedAt:nowIso()})}},T('تم الإلغاء','Cancelled'))},
   cpnScan:()=>openScanner({title:T('مسح كوبون الخصم','Scan a discount coupon'),onCode:code=>{const c=cpnFind(code);if(c){setTimeout(()=>openSub('coupon',c.id),300);return {ok:true,msg:c.code+' — '+T(CPN_ST[cpnState(c)][0],CPN_ST[cpnState(c)][1])}}return {ok:false,msg:T('ما لقيت كوبون بهالكود','No coupon found')}}}),cpnEdit:o=>canCpn()?cpnEdit(o.id):deny(),cpnSave:o=>canCpn()?cpnSave(o.id):deny(),cpnApply:o=>canCpn()?cpnApply(o.id):deny(),cpnUndo:o=>canCpn()?cpnUndo(o.id,o.inv):deny(),
   cpnCopy:async o=>{const c=(S.coupons||[]).find(x=>x.id===o.id);if(!c)return;try{await navigator.clipboard.writeText(cpnLink(c));toast(T('تم نسخ الرابط ✓','Link copied ✓'))}catch(_){toast(T('انسخ الرابط يدوياً','Copy the link manually'))}},
   cpnToggle:async o=>{if(!canCpn())return deny();const c=(S.coupons||[]).find(x=>x.id===o.id);if(!c)return;await W(async()=>{await db.collection('coupons').doc(c.id).update({off:!c.off,updatedAt:nowIso()});await cpnPublish({...c,off:!c.off})},T('تم ✓','Done ✓'))},
