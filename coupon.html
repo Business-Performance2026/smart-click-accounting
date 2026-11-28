@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#0f766e">
+<title>كوبون خصم</title>
+<link rel="icon" type="image/png" href="favicon-64.png">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--pri:#0f766e;--pri-d:#0b5a54;--pri-l:#e5f3f1;--ink:#1c2230;--mute:#6b7385;--line:#e4e7ec;--bg:#eef2f1}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font-family:'IBM Plex Sans Arabic',system-ui,sans-serif}
+.wrap{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px 14px}
+.cp{width:100%;max-width:380px;background:#fff;border-radius:22px;overflow:hidden;box-shadow:0 18px 50px rgba(15,118,110,.18)}
+.top{background:var(--pri);color:#fff;text-align:center;padding:22px 18px 34px;position:relative}
+.top img{max-height:46px;max-width:140px;background:#fff;border-radius:10px;padding:4px 8px}
+.co{font-size:13px;opacity:.9;margin-top:6px;letter-spacing:.3px}
+.ttl{font-size:15px;margin-top:12px;opacity:.95}
+.big{font-size:68px;font-weight:700;line-height:1.05;margin-top:2px}
+.big small{font-size:26px;font-weight:600}
+.sub{font-size:14px;color:#c9ece6}
+.cut{display:flex;align-items:center;margin-top:-14px;position:relative}
+.cut i{width:28px;height:28px;border-radius:50%;background:var(--bg);flex:0 0 auto}
+.cut i:first-child{margin-right:-14px}.cut i:last-child{margin-left:-14px}
+.cut b{flex:1;border-top:2px dashed #cfd6dd}
+.body{padding:8px 22px 22px;text-align:center}
+.lbl{font-size:12.5px;color:var(--mute)}
+.code{display:flex;gap:8px;justify-content:center;align-items:center;margin:8px 0 14px}
+.code span{border:2px dashed var(--pri);border-radius:12px;padding:9px 18px;font-size:24px;font-weight:700;letter-spacing:3px;color:var(--pri-d);background:var(--pri-l);direction:ltr}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid var(--line);background:#fff;border-radius:12px;padding:10px 14px;font:inherit;font-size:14px;cursor:pointer;color:var(--ink);text-decoration:none}
+.btn.wa{width:100%;background:var(--pri);border-color:var(--pri);color:#fff;font-weight:600;padding:13px;margin-top:16px;font-size:15px}
+.info{font-size:13.5px;color:#3d4554;line-height:2}
+.left{display:inline-block;background:#fff4dc;color:#8a5a00;border-radius:20px;padding:3px 12px;font-size:12.5px;margin-top:6px}
+.terms{font-size:12px;color:var(--mute);margin-top:14px;line-height:1.8;border-top:1px solid var(--line);padding-top:12px}
+.off .top{background:#8a919b}.off .code span{border-color:#9aa3ae;color:#6b7385;background:#f1f3f5;text-decoration:line-through}
+.stamp{display:none;position:absolute;inset:0;align-items:center;justify-content:center;pointer-events:none}
+.off .stamp{display:flex}
+.stamp b{border:3px solid #b4381a;color:#b4381a;background:rgba(255,255,255,.92);font-size:24px;padding:6px 18px;border-radius:12px;transform:rotate(-10deg)}
+.empty{text-align:center;color:var(--mute);padding:40px 10px}
+.toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:#1c2230;color:#fff;padding:9px 16px;border-radius:10px;font-size:14px;opacity:0;transition:opacity .2s}
+.toast.on{opacity:1}
+</style>
+</head>
+<body>
+<div class="wrap"><div id="app" style="width:100%;display:flex;justify-content:center"><div class="empty">…</div></div></div>
+<div class="toast" id="toast"></div>
+<script type="module">
+import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
+import { getFirestore, doc, getDoc } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
+import { firebaseConfig } from './firebase-config.js';
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fdate=s=>{const m=String(s||'').match(/^(\d{4})-(\d{2})-(\d{2})/);return m?`${m[3]}/${m[2]}/${m[1]}`:''};
+const pctTxt=n=>String(Math.round((+n||0)*100)/100);
+const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+const toast=t=>{const e=$('#toast');e.textContent=t;e.classList.add('on');setTimeout(()=>e.classList.remove('on'),1800)};
+const wa=(phone,text)=>{let p=String(phone||'').replace(/\D/g,'');if(p.length===8)p='968'+p;if(p.startsWith('00'))p=p.slice(2);return p?`https://wa.me/${p}?text=${encodeURIComponent(text)}`:''};
+const token=new URLSearchParams(location.search).get('t')||'';
+function render(c){
+  if(!c){$('#app').innerHTML='<div class="empty">الكوبون غير موجود أو الرابط غير صحيح.</div>';return}
+  const expired=c.expires&&c.expires<today();const live=c.state==='active'&&!expired;
+  const why=!live?(expired||c.state==='expired'?'انتهى العرض':c.state==='full'?'اكتمل العدد':c.state==='used'?'تم استخدامه':'العرض متوقف'):'';
+  const w=wa(c.phone,`مرحباً، أبي أستخدم كوبون الخصم ${c.code} (${pctTxt(c.pct)}%)`);
+  document.title=`خصم ${pctTxt(c.pct)}% — ${c.company||'SMART CLICK'}`;
+  $('#app').innerHTML=`<div class="cp ${live?'':'off'}">
+   <div class="top">${c.logo?`<img src="${esc(c.logo)}" alt="">`:''}<div class="co">${esc(c.company||'SMART CLICK')}</div>
+    ${c.title?`<div class="ttl">${esc(c.title)}</div>`:`<div class="ttl">خصم خاص لك</div>`}
+    <div class="big">${pctTxt(c.pct)}<small>%</small></div><div class="sub">على جميع المنتجات</div>
+    <div class="stamp"><b>${why}</b></div></div>
+   <div class="cut"><i></i><b></b><i></i></div>
+   <div class="body"><div class="lbl">كود الخصم</div>
+    <div class="code"><span id="code">${esc(c.code)}</span>${live?'<button class="btn" id="cp">نسخ</button>':''}</div>
+    <div class="info">${c.expires?`📅 صالح لين <b>${fdate(c.expires)}</b>`:'📅 بدون تاريخ انتهاء'}</div>
+    ${live&&c.left!=null?`<div class="left">⏳ باقي ${c.left} ${c.left===1?'كوبون':'كوبونات'} فقط</div>`:''}
+    ${live&&w?`<a class="btn wa" href="${esc(w)}" target="_blank" rel="noopener">استخدمه الحين عبر واتساب</a>`:''}
+    <div class="terms">الخصم على المنتجات فقط ولا يشمل التركيب والبرمجة والشحن.<br>يُستخدم مرة وحدة لكل عميل.</div>
+   </div></div>`;
+  const b=$('#cp');if(b)b.onclick=async()=>{try{await navigator.clipboard.writeText(c.code);toast('تم نسخ الكود ✓')}catch(_){toast(c.code)}};
+}
+(async()=>{
+  if(!/^[A-Za-z0-9_-]{16,}$/.test(token)){render(null);return}
+  try{const db=getFirestore(initializeApp(firebaseConfig));const s=await getDoc(doc(db,'couponPub',token));render(s.exists()?s.data():null)}catch(e){console.error(e);render(null)}
+})();
+</script>
+</body>
+</html>

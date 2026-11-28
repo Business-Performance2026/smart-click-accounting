@@ -123,6 +123,17 @@ service cloud.firestore {
     }
 
     // Business data
+    // Coupons: staff with sales edit rights manage them; the public coupon page reads one snapshot by its random token.
+    match /coupons/{id} {
+      allow read: if isStaff();
+      allow write: if isStaff() && lvl('sales') >= 2;
+    }
+    match /couponPub/{tok} {
+      allow get: if true;
+      allow list: if false;
+      allow write: if isStaff() && lvl('sales') >= 2;
+    }
+
     match /{col}/{id} {
       allow read: if isStaff() && col in ['customers', 'suppliers', 'products', 'quotes', 'sales', 'purchases', 'payments', 'sreturns', 'preturns', 'appointments', 'workorders', 'pimages', 'porders'];
       allow create: if isStaff() && col in ['customers', 'suppliers', 'products', 'quotes', 'sales', 'purchases', 'payments', 'sreturns', 'preturns', 'appointments', 'workorders', 'pimages', 'porders']
