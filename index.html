@@ -838,7 +838,8 @@ const AR_DAYS=['الأحد','الإثنين','الثلاثاء','الأربعا�
 const dayName=d=>{const x=new Date(d+'T00:00:00');return (LANG==='en'?EN_DAYS:AR_DAYS)[x.getDay()]};
 const fTime=t=>{if(!t)return '';const [h,m]=t.split(':').map(Number);const h12=((h+11)%12)+1;return `${h12}:${String(m).padStart(2,'0')} ${h<12?T('ص','AM'):T('م','PM')}`};
 const apType=a=>AP_TYPES[a.type]||AP_TYPES.other;
-const staffName=uid=>{if(!uid)return '';if(uid==='claude')return 'Claude';const x=STF.staff.find(s=>s.id===uid);return x?(x.name||x.email||''):(uid===MYID&&AUTHU?AUTHU.email:'')};
+const EXT_ALL=()=>Array.isArray(ST().extTechs)?ST().extTechs:[];const EXT=()=>EXT_ALL().filter(t=>!t.off);const extOf=uid=>String(uid||'').startsWith('x:')?EXT_ALL().find(t=>t.id===String(uid).slice(2))||null:null;
+const staffName=uid=>{if(!uid)return '';if(uid==='claude')return 'Claude';if(String(uid).startsWith('x:')){const t=extOf(uid);return t?t.name:T('فني خارجي (محذوف)','External tech (removed)')}const x=STF.staff.find(s=>s.id===uid);return x?(x.name||x.email||''):(uid===MYID&&AUTHU?AUTHU.email:'')};
 const mapsLink=a=>a.mapUrl||(a.location?`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(a.location)}`:'');
 function apStatus(a){
   if(a.status==='done')return [T('تمت','Done'),'b-green'];
@@ -1033,6 +1034,24 @@ const PUSH_CATS=[['pay','💵','دفعة جديدة من عميل','New customer
 let PUSH=(()=>{try{return JSON.parse(localStorage.getItem('push')||'null')}catch(_){return null}})();
 const savePUSH=()=>{try{localStorage.setItem('push',JSON.stringify(PUSH))}catch(_){}};
 const pushSupported=()=>'Notification' in window&&'serviceWorker' in navigator&&'PushManager' in window;
+function woTechMsg(d,c){
+  const mats=(d.lines||[]).filter(l=>String(l.name||'').trim()&&num(l.qty)>0).map(l=>`- ${l.name}${l.desc?' ('+l.desc+')':''} × ${fq(num(l.qty))}`);
+  return [`${ST().company||'SMART CLICK'} — ${T('أمر عمل','Work order')} ${docNo('workorders',d.no)}`,
+    `${T('العميل','Customer')}: ${d.partyName||''}${c&&c.phone?' — '+c.phone:''}`,
+    d.location?`${T('الموقع','Location')}: ${d.location}`:'',
+    d.due?`${T('الموعد','When')}: ${dayName(d.due)} ${fdate(d.due)}${d.time?' — '+fTime(d.time):''}`:'',
+    d.ref?`${T('العمل','Job')}: ${d.ref}`:'',
+    mats.length?`${T('المواد','Materials')}:\n${mats.join('\n')}`:'',
+    d.notes?`${T('ملاحظات','Notes')}: ${d.notes}`:''].filter(Boolean).join('\n');
+}
+function extTechCard(){
+  if(!ADMIN)return '';const L=EXT();
+  const paid=new Map();if(can('finance',1)||ADMIN)for(const p of S.payments)if(p.type==='out'&&p.partyType==='expense'&&p.techId)paid.set(p.techId,(paid.get(p.techId)||0)+num(p.amount));
+  return `<div class="card"><h3>👷 ${T('الفنيين الخارجيين','External technicians')}</h3>
+   <p class="muted" style="margin-top:0;font-size:13px">${T('فنيين من خارج الشركة تستعين فيهم وقت الشغل. ما يدخلون التطبيق؛ يطلعون في أمر العمل، وترسل لهم الشغلة واتساب بدون أسعار.','Technicians from outside the company. They never log in; pick them on work orders and send them the job on WhatsApp without prices.')}</p>
+   ${L.length?`<div class="list" style="margin-bottom:10px">${L.map(t=>`<div class="item" style="cursor:default"><div class="m"><div class="t" translate="no" dir="auto">${esc(t.name)}</div><div class="d"><span class="num">${esc(t.phone||'')}</span>${t.note?' · '+esc(t.note):''}${paid.get('x:'+t.id)?` · ${T('مدفوع له','Paid')} <span class="num">${fmt(paid.get('x:'+t.id))}</span>`:''}</div></div>${RO?'':`<button class="btn sm red" data-act="extDel" data-id="${esc(t.id)}">${T('حذف','Delete')}</button>`}</div>`).join('')}</div>`:''}
+   ${RO?'':`<div class="grid g2"><label>${T('الاسم','Name')}<input id="xt-name"></label><label>${T('رقم الجوال','Mobile')}<input id="xt-phone" inputmode="tel" dir="ltr"></label><label style="grid-column:1/-1">${T('ملاحظة (اختياري)','Note (optional)')}<input id="xt-note" placeholder="${T('مثلاً: متخصص شبكات','e.g. networking')}"></label></div><div class="btns" style="margin-top:8px"><button class="btn pri" data-act="extAdd">+ ${T('إضافة فني خارجي','Add external technician')}</button></div>`}</div>`;
+}
 function pushCard(){
   const s=ST();const on=PUSH&&PUSH.token&&Notification&&Notification.permission==='granted';
   const prefs=(PUSH&&PUSH.prefs)||Object.fromEntries(PUSH_CATS.map(c=>[c[0],ADMIN||!c[4]]));
@@ -1212,7 +1231,7 @@ function woView(d){
    ${d.ref?`<span>${T('العمل','Job')}</span><span translate="no">${esc(d.ref)}</span>`:''}
    <span>${T('موعد التنفيذ','Scheduled')}</span><span>${d.due?`${dayName(d.due)} <span class="num">${fdate(d.due)}</span>${d.time?' · '+fTime(d.time):''}`:'—'}</span>
    ${d.location?`<span>${T('الموقع','Location')}</span><span translate="no">${esc(d.location)}</span>`:''}
-   <span>${T('الفنيون','Technicians')}</span><span translate="no">${(d.techs||[]).map(u=>esc(staffName(u)||u)).join('، ')||'—'}</span>
+   <span>${T('الفنيون','Technicians')}</span><span translate="no">${(d.techs||[]).map(u=>{const t=extOf(u);if(!t)return esc(staffName(u)||u);const wa=waLink(t.phone,woTechMsg(d,c));return `${esc(t.name)} <span class="badge">${T('خارجي','external')}</span>${wa&&!RO?` <a class="btn sm" href="${esc(wa)}" target="_blank" rel="noopener">${T('إرسال الشغلة واتساب','Send job on WhatsApp')}</a>`:''}`}).join('، ')||'—'}</span>
    <span>${T('القيمة التقديرية','Estimated value')}</span><span>${money(d.total)}</span>
    ${d.result?`<span>${T('ملاحظات التنفيذ','Completion notes')}</span><span translate="no" style="white-space:pre-wrap">${esc(d.result)}</span>`:''}
   </div></div>
@@ -1245,7 +1264,7 @@ function woDone(id){
    <p class="muted" style="font-size:13px;margin-top:0">${T('تأكد أن المواد في أمر العمل هي فعلاً ما تم استخدامه (عدّل الأمر قبل الإنهاء إذا لزم). عند الإنهاء تُخصم من المخزون.','Make sure the materials list matches what was actually used (edit before completing if needed). Completing deducts them from stock.')}</p>
    ${short.length?`<div class="banner" style="margin:0 0 10px">${T('الكمية غير كافية في المخزون لـ:','Not enough stock for:')} ${short.map(l=>esc(l.name)).join('، ')}</div>`:''}
    <label>${T('ملاحظات التنفيذ / ما تم إنجازه','Completion notes / work done')}<textarea id="wo-res" style="min-height:110px">${esc(w.result||'')}</textarea></label>
-   ${ADMIN||can('finance',2)?`<div class="grid g2" style="margin-top:10px"><label>💰 ${T('أجرة الفني لهذي الشغلة (اختياري)','Technician fee for this job (optional)')}<input id="wo-fee" inputmode="decimal" placeholder="0.000"></label><label>${T('تُدفع من','Paid from')}<select id="wo-acc">${accOptions(defAcc('cash'))}</select></label></div><p class="muted" style="font-size:12px;margin:4px 0 0">${T('ينسجل مصروف «أجور فنيين» مرتبط بالمشروع وينخصم من ربحه. اتركه فاضي إذا الفني على راتب شهري.','Recorded as a “technician wages” expense linked to the project. Leave empty for salaried technicians.')}</p>`:''}
+   ${ADMIN||can('finance',2)?`<div class="grid g2" style="margin-top:10px">${(w.techs||[]).length>1||(w.techs||[]).some(u=>String(u).startsWith('x:'))?(w.techs||[]).map((u,i)=>`<label>💰 ${T('أجرة','Fee for')} <span translate="no">${esc(staffName(u)||u)}</span>${extOf(u)?` <span class="badge">${T('خارجي','external')}</span>`:''}<input class="wo-fees" data-u="${esc(u)}" inputmode="decimal" placeholder="0.000"></label>`).join(''):`<label>💰 ${T('أجرة الفني لهذي الشغلة (اختياري)','Technician fee for this job (optional)')}<input id="wo-fee" inputmode="decimal" placeholder="0.000"></label>`}<label>${T('تُدفع من','Paid from')}<select id="wo-acc">${accOptions(defAcc('cash'))}</select></label></div><p class="muted" style="font-size:12px;margin:4px 0 0">${T('ينسجل مصروف «أجور فنيين» مرتبط بالمشروع وينخصم من ربحه. اتركه فاضي إذا الفني على راتب شهري.','Recorded as a “technician wages” expense linked to the project. Leave empty for salaried technicians.')}</p>`:''}
    <div class="btns" style="margin-top:14px;justify-content:flex-end"><button class="btn" data-act="closeModal">${T('إلغاء','Cancel')}</button><button class="btn pri" data-act="saveWoDone" data-id="${id}">${T('إنهاء','Complete')}</button></div></div>`);
 }
 
@@ -2090,6 +2109,7 @@ VIEWS.settings=()=>{
   const eiss=einvIssues('sales',{lines:[]});
   return `<div class="head"><h1>الإعدادات والاستيراد</h1></div>
   ${pushCard()}
+  ${extTechCard()}
   ${mcpCard()}
   <div class="card" style="border-color:#bfd7f5;background:#f5f9ff"><h3>🧾 ${T('الفوترة الإلكترونية (فوترة)','E-invoicing (Fawtara)')}</h3>
    <p style="margin:4px 0 8px;font-size:13.5px">${T('حسب قرار جهاز الضرائب 189/2026: الشركات التي توريداتها السنوية 5 ملايين ر.ع. أو أقل تبدأ الإلزام في <b>1 أكتوبر 2027</b> (والأكبر في 1 أبريل 2027). الإرسال يتم عبر مزوّد خدمة معتمد من الجهاز، وبعدها لا تُقبل فواتير PDF كفاتورة ضريبية.','Per OTA Decision 189/2026: businesses with annual supplies of OMR 5M or less must comply from <b>1 October 2027</b> (larger ones from 1 April 2027). Invoices go through an OTA-accredited service provider; after that, PDF invoices no longer count as tax invoices.')}</p>
@@ -2698,7 +2718,7 @@ function openEditor(kind,id,data,opts={}){
    <label>التاريخ<input type="date" id="e-date" value="${esc(d.date)}"></label>
    ${isWO(kind)?`<label>${T('تاريخ التنفيذ','Scheduled date')}<input type="date" id="e-due" value="${esc(d.due||'')}"></label><label>${T('الوقت','Time')}<input type="time" id="e-time" value="${esc(d.time||'')}"></label>
    <label style="grid-column:1/-1">${T('الموقع / العنوان','Location / address')}<input id="e-loc" value="${esc(d.location||'')}" dir="auto"></label>
-   <label style="grid-column:1/-1">${T('الفنيون المكلّفون','Assigned technicians')}<div id="e-techs" style="display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:6px">${(STF.staff.length?STF.staff:[{id:MYID,email:AUTHU&&AUTHU.email||''}]).map(x=>`<label style="display:flex;gap:6px;align-items:center;color:var(--ink);font-size:14px"><input type="checkbox" value="${esc(x.id)}" ${(d.techs||[]).includes(x.id)?'checked':''}> <span translate="no" dir="auto">${esc((x.name||x.email||x.id).split('@')[0])}</span></label>`).join('')}</div></label>`:''}
+   <label style="grid-column:1/-1">${T('الفنيون المكلّفون','Assigned technicians')}<div id="e-techs" style="display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:6px">${(STF.staff.length?STF.staff:[{id:MYID,email:AUTHU&&AUTHU.email||''}]).map(x=>`<label style="display:flex;gap:6px;align-items:center;color:var(--ink);font-size:14px"><input type="checkbox" value="${esc(x.id)}" ${(d.techs||[]).includes(x.id)?'checked':''}> <span translate="no" dir="auto">${esc((x.name||x.email||x.id).split('@')[0])}</span></label>`).join('')}${EXT().length?`<span style="flex-basis:100%;font-size:12.5px;color:var(--mute);margin-top:4px">👷 ${T('فنيين خارجيين','External technicians')}</span>${EXT().map(t=>`<label style="display:flex;gap:6px;align-items:center;color:var(--ink);font-size:14px"><input type="checkbox" value="x:${esc(t.id)}" ${(d.techs||[]).includes('x:'+t.id)?'checked':''}> <span translate="no" dir="auto">${esc(t.name)}</span></label>`).join('')}`:''}</div></label>`:''}
    ${!RET&&!isWO(kind)?'':''}${RET?`<label>${T('الفاتورة الأصلية (اختياري)','Original invoice (optional)')}<select id="e-inv"><option value="">— ${T('بدون','None')} —</option>${invOpts().map(x=>`<option value="${x.id}" ${x.id===d.invoiceId?'selected':''}>${docNo(k.ret,x.no)} · ${x.date} · ${fmt(x.total)}</option>`).join('')}</select><input type="hidden" id="e-due" value=""></label>`:isWO(kind)?'':`<label>${kind==='quotes'?'صالح حتى':kind==='porders'?T('تاريخ التوريد المتوقع','Expected delivery'):'تاريخ الاستحقاق'}<input type="date" id="e-due" value="${esc(d.due||'')}"></label>`}
    <label ${isWO(kind)?'style="grid-column:1/-1"':''}>${isWO(kind)?T('وصف العمل','Job description'):kind==='purchases'?'رقم فاتورة المورد':'المرجع / رقم أمر الشراء'}<input id="e-ref" value="${esc(d.ref||'')}" ${isWO(kind)?`placeholder="${T('مثال: تركيب 8 كاميرات ونظام تسجيل','e.g. Install 8 cameras and NVR')}"`:''}></label>
   </div><div id="e-partyinfo" class="muted" style="font-size:12.5px;margin-top:6px"></div></div>
@@ -3894,6 +3914,12 @@ function onLogo(e){
 /* ================= actions ================= */
 const ACT={
   nav:(o,el,e)=>{e.preventDefault();go(o.r)},
+  extAdd:async()=>{if(!ADMIN)return deny();const name=$('#xt-name').value.trim();const phone=$('#xt-phone').value.trim();if(!name){toast(T('اكتب اسم الفني','Enter a name'));return}
+    if(EXT().some(t=>norm(t.name)===norm(name))){toast(T('الاسم موجود','Name exists'));return}
+    const id=Date.now().toString(36)+Math.random().toString(36).slice(2,6);const list=[...EXT_ALL(),{id,name,phone,note:$('#xt-note').value.trim()}];
+    await W(()=>db.doc('meta/settings').set({...S.settings,extTechs:list}),T('تمت الإضافة ✓','Added ✓'))},
+  extDel:async o=>{if(!ADMIN)return deny();const t=EXT().find(x=>x.id===o.id);if(!t)return;if(!(await ask(T('حذف الفني ','Delete ')+esc(t.name)+T('؟ أوامر العمل القديمة يبقى فيها اسمه في السجل.','? Old work orders keep their records.'),T('حذف','Delete'),true)))return;
+    await W(()=>db.doc('meta/settings').set({...S.settings,extTechs:EXT_ALL().map(x=>x.id===o.id?{...x,off:true}:x)}),T('تم الحذف','Deleted'))},
   bell:()=>bellOpen(),bellGo:o=>{const x=BELL[num(o.i)];if(!x)return;closeModal();if(x.q)Object.assign(Q,x.q);go(x.r)},bellSettings:()=>{closeModal();go('settings')},
   openSide:(o,el,e)=>{e.preventDefault();openSide()},closeSide,
   back,closeModal,
@@ -3988,13 +4014,15 @@ ${dayName(a.date)} ${fdate(a.date)} — ${fTime(a.time)}${a.location?'\n'+a.loca
   newWO:o=>newWOFrom({quote:o.quote,appt:o.appt,customer:o.customer,inv:o.inv}),
   woStatus:async o=>{if(o.v==='cancelled'&&!(await ask(T('إلغاء أمر العمل؟','Cancel this work order?'),T('إلغاء الأمر','Cancel order'),true,T('رجوع','Back'))))return;await W(()=>db.collection('workorders').doc(o.id).update({status:o.v,updatedAt:nowIso(),...(o.v==='progress'?{startedAt:nowIso()}:{})}),T('تم','Done'))},
   woDone:o=>woDone(o.id),
-  saveWoDone:async o=>{const r=$('#wo-res').value.trim();const w=S._workorders.get(o.id);const fee=$('#wo-fee')?r3(num($('#wo-fee').value)):0;const feeAcc=$('#wo-acc')?$('#wo-acc').value:'';
-    if(fee<0){toast(T('المبلغ غير صحيح','Invalid amount'));return}const inv=w&&w.invId?S._sales.get(w.invId):null;
+  saveWoDone:async o=>{const r=$('#wo-res').value.trim();const w=S._workorders.get(o.id);const feeAcc=$('#wo-acc')?$('#wo-acc').value:'';
+    const fees=[...document.querySelectorAll('.wo-fees')].map(x=>({u:x.dataset.u,fee:r3(num(x.value))})).filter(x=>x.fee!==0);
+    if($('#wo-fee')){const f=r3(num($('#wo-fee').value));if(f)fees.push({u:(w.techs||[]).length===1?w.techs[0]:'',fee:f})}
+    if(fees.some(x=>x.fee<0)){toast(T('المبلغ غير صحيح','Invalid amount'));return}const inv=w&&w.invId?S._sales.get(w.invId):null;
     const ok=await W(()=>db.collection('workorders').doc(o.id).update({status:inv?'invoiced':'done',result:r,doneAt:nowIso(),doneBy:MYID||'',...(inv?{invoiceId:inv.id,invoiceNo:docNo('sales',inv.no)}:{})}),T('تم إنهاء العمل ✓','Job completed ✓'));
     if(ok&&inv){const cur=new Map(dlItems(inv).map(x=>[x.k,x]));const vals=new Map();const ch=[];
       for(const l of w.lines||[]){if(!l.productId)continue;const k=dlKey(l);const x=cur.get(k);if(!x)continue;const prev=vals.get(k)||{r:x.r,i:x.i};const i=Math.min(x.qty,r3(prev.i+num(l.qty)));vals.set(k,{r:Math.max(prev.r,i),i});ch.push(`${x.name} ×${fq(num(l.qty))}`)}
       if(vals.size)await dlWrite(inv.id,vals,T('تركيب عبر أمر العمل ','Installed via work order ')+docNo('workorders',w.no)+': '+ch.join('، '),true)}
-    if(ok&&fee>0){await W(async()=>{const rf=await nextRef('payments','PV',x=>x.type==='out');await rf.ref.set({type:'out',date:today(),partyType:'expense',partyId:'',partyName:(w.techs||[]).map(u=>staffName(u)||'').filter(Boolean).join('، '),category:T('أجور فنيين','Technician wages'),invoiceKind:'',invoiceId:'',invoiceNo:'',amount:fee,method:'cash',accountId:feeAcc||defAcc('cash'),notes:T('أجرة فني — ','Technician fee — ')+docNo('workorders',w.no),...(inv?{projId:inv.id}:{}),woId:w.id,no:rf.no,createdAt:nowIso(),createdBy:MYID||'',updatedAt:nowIso()})},T('انسجلت أجرة الفني ✓','Technician fee recorded ✓'))}
+    if(ok&&fees.length){await W(async()=>{for(const {u,fee} of fees){const rf=await nextRef('payments','PV',x=>x.type==='out');await rf.ref.set({type:'out',date:today(),partyType:'expense',partyId:'',techId:u||'',partyName:u?staffName(u):(w.techs||[]).map(x=>staffName(x)||'').filter(Boolean).join('، '),category:T('أجور فنيين','Technician wages'),invoiceKind:'',invoiceId:'',invoiceNo:'',amount:fee,method:'cash',accountId:feeAcc||defAcc('cash'),notes:T('أجرة فني — ','Technician fee — ')+docNo('workorders',w.no),...(inv?{projId:inv.id}:{}),woId:w.id,no:rf.no,createdAt:nowIso(),createdBy:MYID||'',updatedAt:nowIso()})}},T('انسجلت أجرة الفنيين ✓','Technician fees recorded ✓'))}
     if(ok)closeModal()},
   woInvoice:o=>woInvoice(o.id),
   dlEdit:o=>canInst(2)?dlEdit(o.id):deny(),dlSave:o=>canInst(2)?dlSave(o.id):deny(),
