@@ -3392,30 +3392,32 @@ async function portalLink(cid){
   await syncPortal(cid,t);
   return `${portalBase()}?t=${t}`;
 }
-function buildPortal(cid,token){
-  const c=S._customers.get(cid);if(!c)return null;const s=ST();const d=derive();
+/* customer portal: every invoice, open quotes, every payment; document pages split into extra docs (portal/{token}_h{i}) */
+async function syncPortal(cid,token){
+  const c=S._customers.get(cid);token=token||(c&&c.portalToken);if(!token||RO||!c)return;const s=ST();const d=derive();
+  const ord=(a,b)=>(b.date+String(b.no).padStart(8,'0')).localeCompare(a.date+String(a.no).padStart(8,'0'));
+  const pages=[];let invoices,quotes,pays,statement,images;
   PORTAL_RENDER=true;PORTAL_IMGS.clear();
   try{
-    const sales=S.sales.filter(x=>x.partyId===cid).sort((a,b)=>(b.date+String(b.no).padStart(8,'0')).localeCompare(a.date+String(a.no).padStart(8,'0')));
-    const unpaid=sales.filter(x=>num(x.total)-(d.paid.get(x.id)||0)>0.0005);
-    const keep=[...new Set([...unpaid,...sales.slice(0,120)])];
-    const stat=x=>{const [ar,cls]=invStatus('sales',x);return {ar,en:EN[ar]||ar,cls}};
-    const invoices=keep.map(x=>({id:x.id,no:docNo('sales',x.no),date:x.date,due:effDue(x)||'',total:num(x.total),paid:r3(d.paid.get(x.id)||0),st:stat(x),html:paperDoc('sales',x)}));
-    const quotes=S.quotes.filter(x=>x.partyId===cid&&x.status!=='converted'&&x.status!=='rejected').sort((a,b)=>b.date.localeCompare(a.date)).slice(0,30)
-      .map(x=>{const [ar,cls]=invStatus('quotes',x);return {id:x.id,no:docNo('quotes',x.no),date:x.date,due:x.due||'',total:num(x.total),st:{ar,en:EN[ar]||ar,cls},html:paperDoc('quotes',x)}});
-    const pays=S.payments.filter(p=>p.partyType==='customer'&&p.partyId===cid).sort((a,b)=>b.date.localeCompare(a.date)).slice(0,100).map(p=>({id:p.id,no:payNo(p),date:p.date,amount:num(p.amount),type:p.type,inv:p.invoiceNo||'',html:paperPay(p)}));
-    return {v:1,token,customer:{name:c.name,nameEn:c.nameEn||'',phone:c.phone||''},balance:r3(d.cust.get(cid)||0),currency:s.currency,printLang:PLANG(),
-      company:{name:s.company||'',nameEn:s.companyEn||'',phone:s.phone||'',email:s.email||'',address:s.address||'',vatNo:s.vatNo||'',bank:s.bank||''},logo:s.logo||'',
-      invoices,quotes,payments:pays,statement:statementHtml('customers',cid),counts:{invoices:sales.length,shown:keep.length},updatedAt:nowIso(),
-      images:Object.fromEntries([...PORTAL_IMGS].map(id=>[id,(S._products.get(id)||{}).img||'']).filter(x=>x[1]))};
+    invoices=S.sales.filter(x=>x.partyId===cid).sort(ord).map(x=>{const [ar,cls]=invStatus('sales',x);pages.push([x.id,paperDoc('sales',x)]);return {id:x.id,no:docNo('sales',x.no),date:x.date,due:effDue(x)||'',total:num(x.total),paid:r3(d.paid.get(x.id)||0),st:{ar,en:EN[ar]||ar,cls}}});
+    quotes=S.quotes.filter(x=>x.partyId===cid&&x.status!=='converted'&&x.status!=='rejected').sort(ord).slice(0,30).map(x=>{const [ar,cls]=invStatus('quotes',x);pages.push([x.id,paperDoc('quotes',x)]);return {id:x.id,no:docNo('quotes',x.no),date:x.date,due:x.due||'',total:num(x.total),st:{ar,en:EN[ar]||ar,cls}}});
+    pays=S.payments.filter(p=>p.partyType==='customer'&&p.partyId===cid).sort((a,b)=>b.date.localeCompare(a.date)).map(p=>{pages.push([p.id,paperPay(p)]);return {id:p.id,no:payNo(p),date:p.date,amount:num(p.amount),type:p.type,inv:p.invoiceNo||''}});
+    statement=statementHtml('customers',cid);
+    images=Object.fromEntries([...PORTAL_IMGS].map(id=>[id,(S._products.get(id)||{}).img||'']).filter(x=>x[1]));
   }finally{PORTAL_RENDER=false}
-}
-async function syncPortal(cid,token){
-  const c=S._customers.get(cid);token=token||(c&&c.portalToken);if(!token||RO)return;
-  const data=buildPortal(cid,token);if(!data)return;
-  let json=JSON.stringify(data);
-  while(json.length>900000&&data.invoices.length>10){data.invoices=data.invoices.slice(0,Math.floor(data.invoices.length*0.7));json=JSON.stringify(data)}
+  const chunks=[];let cur={},size=0;const where=new Map();
+  for(const [id,html] of pages){const n=utf8Len(html)+60;if(size+n>850000&&Object.keys(cur).length){chunks.push(cur);cur={};size=0}cur[id]=html;size+=n;where.set(id,chunks.length)}
+  if(Object.keys(cur).length)chunks.push(cur);
+  for(const L of [invoices,quotes,pays])for(const x of L)x.c=where.get(x.id);
+  const data={v:2,token,customer:{name:c.name,nameEn:c.nameEn||'',phone:c.phone||''},balance:r3(d.cust.get(cid)||0),currency:s.currency,printLang:PLANG(),
+    company:{name:s.company||'',nameEn:s.companyEn||'',phone:s.phone||'',email:s.email||'',address:s.address||'',vatNo:s.vatNo||'',bank:s.bank||''},logo:s.logo||'',
+    invoices,quotes,payments:pays,statement,chunks:chunks.length,counts:{invoices:invoices.length,shown:invoices.length},images,updatedAt:nowIso()};
+  // product photos go only if they fit in the main doc (pages show without them otherwise)
+  if(utf8Len(JSON.stringify(data))>950000)data.images={};
+  for(let i=0;i<chunks.length;i++)await db.doc('portal/'+token+'_h'+i).set({html:chunks[i]});
   await db.doc('portal/'+token).set(data);
+  const prev=num(c.portalChunks);for(let i=chunks.length;i<prev;i++){try{await db.doc('portal/'+token+'_h'+i).delete()}catch(_){}}
+  if(prev!==chunks.length){try{await db.collection('customers').doc(cid).update({portalChunks:chunks.length});c.portalChunks=chunks.length}catch(_){}}
 }
 /* ---------- supplier portal: every purchase invoice, return and payment; document pages split into extra docs ---------- */
 const utf8Len=x=>new TextEncoder().encode(x).length;
@@ -3984,7 +3986,7 @@ const ACT={
     if(await W(()=>db.collection('suppliers').doc(o.id).update({portalToken:t,portalChunks:0}))){c.portalToken=t;c.portalChunks=0;await W(async()=>{if(old){await db.doc('portal/'+old).delete();for(let i=0;i<n;i++)await db.doc('portal/'+old+'_h'+i).delete()}});await syncSupPortal(o.id,t);toast(T('تم إنشاء رابط جديد ✓','New link created ✓'));render()}},
   portalCopy:async o=>{try{const l=await portalLink(o.id);await navigator.clipboard.writeText(l);toast(T('تم نسخ الرابط ✓','Link copied ✓'))}catch(e){toast(T('تعذر النسخ','Could not copy'))}},
   portalOpen:o=>{const w=window.open('','_blank');portalLink(o.id).then(l=>{if(w)w.location.href=l}).catch(()=>w&&w.close())},
-  portalReset:async o=>{const c=S._customers.get(o.id);if(!(await ask(T('إلغاء الرابط الحالي؟ لن يعمل الرابط القديم بعد الآن.','Revoke the current link? The old link will stop working.'),T('إلغاء الرابط','Revoke'),true)))return;const old=c.portalToken;const t=newToken();if(await W(()=>db.collection('customers').doc(o.id).update({portalToken:t}))){c.portalToken=t;await W(()=>db.doc('portal/'+old).delete());await syncPortal(o.id,t);toast(T('تم إنشاء رابط جديد ✓','New link created ✓'));render()}},
+  portalReset:async o=>{const c=S._customers.get(o.id);if(!(await ask(T('إلغاء الرابط الحالي؟ لن يعمل الرابط القديم بعد الآن.','Revoke the current link? The old link will stop working.'),T('إلغاء الرابط','Revoke'),true)))return;const old=c.portalToken;const n=num(c.portalChunks);const t=newToken();if(await W(()=>db.collection('customers').doc(o.id).update({portalToken:t,portalChunks:0}))){c.portalToken=t;c.portalChunks=0;await W(async()=>{if(old){await db.doc('portal/'+old).delete();for(let i=0;i<n;i++)await db.doc('portal/'+old+'_h'+i).delete()}});await syncPortal(o.id,t);toast(T('تم إنشاء رابط جديد ✓','New link created ✓'));render()}},
   waDoc:o=>{const d=S['_'+o.k].get(o.id);const rem=o.k==='quotes'?0:num(d.total)-(derive().paid.get(d.id)||0);portalWa(d.partyId,`${ST().company||''}\n${o.k==='quotes'?T('عرض سعر','Quotation'):isWO(o.k)?T('أمر عمل','Work order'):T('فاتورة','Invoice')} ${docNo(o.k,d.no)}\n${T('التاريخ','Date')}: ${fdate(d.date)}\n${T('الإجمالي','Total')}: ${fmt(d.total)} ${ST().currency}${rem>0.0005?`\n${T('المتبقي','Balance due')}: ${fmt(rem)} ${ST().currency}`:''}`)},
   authMode:o=>authScreen(o.m),
   resetPass:async()=>{const em=$('#a-email')&&$('#a-email').value.trim();if(!EMAIL_RE.test(em||'')){toast(T('اكتب بريدك أولاً','Type your email first'));return}try{await FB.fns.sendPasswordResetEmail(FB.auth,em);toast(T('أرسلنا رابط تغيير كلمة المرور لبريدك','Password reset link sent'),4000)}catch(e){toast(T('تعذر الإرسال','Could not send'))}},
