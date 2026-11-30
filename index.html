@@ -2571,7 +2571,7 @@ function paperHead(){
   const co=l==='en'?(s.companyEn||s.company):(s.company||s.companyEn);
   return `<div class="ph"><div class="co"><b>${esc(co||'')}</b>${l==='both'&&s.companyEn&&s.company?`<div dir="ltr" style="text-align:start;font-weight:600">${esc(s.companyEn)}</div>`:''}${s.address?`<div>${esc(s.address)}</div>`:''}${s.phone?`<div>${PL('هاتف','Tel')}: <span class="num">${esc(s.phone)}</span>${s.email?' · '+esc(s.email):''}</div>`:''}${s.crNo?`<div>${PL('س.ت','CR')}: <span class="num">${esc(s.crNo)}</span></div>`:''}${s.vatNo?`<div>${PL('الرقم الضريبي','VATIN')}: <span class="num">${esc(s.vatNo)}</span></div>`:''}</div>${s.logo?(PORTAL_RENDER?`<img class="logo" data-logo="1">`:`<img class="logo" src="${esc(s.logo)}">`):''}</div>`;
 }
-let PORTAL_RENDER=false;const PORTAL_IMGS=new Set();
+let PORTAL_RENDER=false,PORTAL_NOIMG=false;const PORTAL_IMGS=new Set();
 function paperTitle(ar,en){const l=PLANG();return `<div class="ttl"><b>${l==='en'?en:ar}</b>${l==='both'?`<span>${en.toUpperCase()}</span>`:''}</div>`}
 const PLt=(a,e)=>esc(String(PL(a,e)).replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim());
 function paperDoc(kind,d){
@@ -2581,7 +2581,7 @@ function paperDoc(kind,d){
   const isInv=kind==='sales'||kind==='purchases';
   const paid=isInv?derive().cash.get(d.id)||0:0,retA=isInv?derive().ret.get(d.id)||0:0,settled=isInv?derive().paid.get(d.id)||0:0;
   const hasDisc=(d.lines||[]).some(l=>num(l.disc)>0);const hasDesc=(d.lines||[]).some(l=>String(l.desc||'').trim());
-  const showImg=s.printImages!==false&&(d.lines||[]).some(l=>pThumb(prodOf(l)));
+  const showImg=!PORTAL_NOIMG&&s.printImages!==false&&(d.lines||[]).some(l=>pThumb(prodOf(l)));
   const imgCell=l=>{const p=prodOf(l);if(!showImg)return '';if(!pThumb(p))return '<td class="pimg"></td>';if(PORTAL_RENDER){PORTAL_IMGS.add(p.id);return `<td class="pimg"><img data-pimg="${esc(p.id)}" alt=""></td>`}return `<td class="pimg"><img src="${esc(p.img)}" alt=""></td>`};
   const pl=k.party==='suppliers'?PL('المورد','Supplier'):PL('العميل','Customer');
   return `${paperHead()}
@@ -2626,7 +2626,7 @@ function partyView(col,id){
    <div class="stat"><div class="k">عدد الفواتير</div><div class="v num">${docs.length}</div></div>
    <div class="stat"><div class="k">إجمالي ${isC?'المبيعات':'المشتريات'}</div><div class="v">${money(docs.reduce((a,x)=>a+num(x.total),0))}</div></div>
   </div>
-  ${isC?portalCard(id):''}
+  ${isC?portalCard(id):supPortalCard(id)}
   <div class="card"><div class="kv">${p.phone?`<span>الهاتف</span><span class="num">${esc(p.phone)}</span>`:''}${p.email?`<span>البريد</span><span>${esc(p.email)}</span>`:''}${p.address?`<span>العنوان</span><span>${esc(p.address)}</span>`:''}${p.vatNo?`<span>الرقم الضريبي</span><span class="num">${esc(p.vatNo)}</span>`:''}${num(p.opening)?`<span>رصيد افتتاحي</span><span>${money(p.opening)}</span>`:''}${p.notes?`<span>ملاحظات</span><span>${esc(p.notes)}</span>`:''}</div>${!p.phone&&!p.email&&!p.address&&!p.vatNo&&!p.notes?'<span class="muted">لا توجد بيانات إضافية</span>':''}</div>
   <div class="card"><h3>كشف الحساب</h3><div class="tw"><table class="t"><tr><th>التاريخ</th><th>البيان</th><th class="n">مدين</th><th class="n">دائن</th><th class="n">الرصيد</th></tr>
    ${rows.map(r=>`<tr ${r.open?`data-act="openSub" data-type="${r.open.type}" data-k="${r.open.k||''}" data-id="${r.open.id}" style="cursor:pointer"`:''}><td class="num">${esc(r.date)}</td><td>${esc(r.desc)}</td><td class="n num">${r.dr?fmt(r.dr):''}</td><td class="n num">${r.cr?fmt(r.cr):''}</td><td class="n num">${fmt(r.bal)}</td></tr>`).join('')}
@@ -3417,6 +3417,49 @@ async function syncPortal(cid,token){
   while(json.length>900000&&data.invoices.length>10){data.invoices=data.invoices.slice(0,Math.floor(data.invoices.length*0.7));json=JSON.stringify(data)}
   await db.doc('portal/'+token).set(data);
 }
+/* ---------- supplier portal: every purchase invoice, return and payment; document pages split into extra docs ---------- */
+const utf8Len=x=>new TextEncoder().encode(x).length;
+async function supPortalLink(sid){
+  const c=S._suppliers.get(sid);if(!c)return '';
+  let t=c.portalToken;
+  if(!t){if(RO)return '';t=newToken();await db.collection('suppliers').doc(sid).update({portalToken:t});c.portalToken=t}
+  await syncSupPortal(sid,t);
+  return `${portalBase()}?t=${t}`;
+}
+async function syncSupPortal(sid,token){
+  const c=S._suppliers.get(sid);token=token||(c&&c.portalToken);if(!token||RO||!c)return;const st=ST();const d=derive();
+  const ord=(a,b)=>(b.date+String(b.no).padStart(8,'0')).localeCompare(a.date+String(a.no).padStart(8,'0'));
+  const pages=[];let invoices,returns,pays,statement;
+  PORTAL_RENDER=true;PORTAL_NOIMG=true;
+  try{
+    invoices=S.purchases.filter(x=>x.partyId===sid).sort(ord).map(x=>{const [ar,cls]=invStatus('purchases',x);pages.push([x.id,paperDoc('purchases',x)]);return {id:x.id,no:docNo('purchases',x.no),date:x.date,due:effDue(x)||'',total:num(x.total),paid:r3(d.paid.get(x.id)||0),st:{ar,en:EN[ar]||ar,cls}}});
+    returns=S.preturns.filter(x=>x.partyId===sid).sort(ord).map(x=>{pages.push([x.id,paperDoc('preturns',x)]);return {id:x.id,no:docNo('preturns',x.no),date:x.date,total:num(x.total),inv:x.invoiceNo||''}});
+    pays=S.payments.filter(p=>p.partyType==='supplier'&&p.partyId===sid).sort((a,b)=>b.date.localeCompare(a.date)).map(p=>{pages.push([p.id,paperPay(p)]);return {id:p.id,no:payNo(p),date:p.date,amount:num(p.amount),type:p.type,inv:p.invoiceNo||''}});
+    statement=statementHtml('suppliers',sid);
+  }finally{PORTAL_RENDER=false;PORTAL_NOIMG=false}
+  // pack the document pages into chunks under ~850 KB each
+  const chunks=[];let cur={},size=0;const where=new Map();
+  for(const [id,html] of pages){const n=utf8Len(html)+60;if(size+n>850000&&Object.keys(cur).length){chunks.push(cur);cur={};size=0}cur[id]=html;size+=n;where.set(id,chunks.length)}
+  if(Object.keys(cur).length)chunks.push(cur);
+  for(const L of [invoices,returns,pays])for(const x of L)x.c=where.get(x.id);
+  const data={v:2,kind:'supplier',token,customer:{name:c.name,nameEn:c.nameEn||'',phone:c.phone||''},balance:r3(d.sup.get(sid)||0),currency:st.currency,printLang:PLANG(),
+    company:{name:st.company||'',nameEn:st.companyEn||'',phone:st.phone||'',email:st.email||'',address:st.address||'',vatNo:st.vatNo||'',bank:''},logo:st.logo||'',
+    invoices,returns,quotes:[],payments:pays,statement,chunks:chunks.length,counts:{invoices:invoices.length,shown:invoices.length},images:{},updatedAt:nowIso()};
+  for(let i=0;i<chunks.length;i++)await db.doc('portal/'+token+'_h'+i).set({html:chunks[i]});
+  await db.doc('portal/'+token).set(data);
+  const prev=num(c.portalChunks);for(let i=chunks.length;i<prev;i++){try{await db.doc('portal/'+token+'_h'+i).delete()}catch(_){}}
+  if(prev!==chunks.length){try{await db.collection('suppliers').doc(sid).update({portalChunks:chunks.length})}catch(_){}}
+}
+const supQ=new Set();let supT=null;
+function queueSupSync(sid){if(!sid||RO)return;const c=S._suppliers.get(sid);if(!c||!c.portalToken)return;supQ.add(sid);clearTimeout(supT);supT=setTimeout(async()=>{const ids=[...supQ];supQ.clear();for(const id of ids){try{await syncSupPortal(id)}catch(e){console.error('supplier portal sync',e)}}},2500)}
+function supPortalCard(sid){
+  const c=S._suppliers.get(sid);if(!c)return '';
+  return `<div class="card"><h3>🔗 ${T('رابط المورد الخاص','Supplier private link')}</h3>
+   <p class="muted" style="margin:0 0 10px;font-size:13.5px">${T('صفحة خاصة بهذا المورد فقط: يشوف فيها كل فواتير المشتريات والمرتجعات والدفعات وكشف الحساب، ويحمّلها PDF. ما يحتاج تسجيل دخول.','A page for this supplier only: all purchase invoices, returns, payments and the statement, downloadable as PDF. No login needed.')}</p>
+   ${c.portalToken?`<div class="muted num" style="font-size:12px;word-break:break-all;margin-bottom:10px" dir="ltr">${esc(portalBase()+'?t='+c.portalToken)}</div>`:''}
+   <div class="btns">${RO&&!c.portalToken?'':`<button class="btn pri" data-act="supWa" data-id="${sid}">${T('إرسال الرابط واتساب','Send link on WhatsApp')}</button><button class="btn" data-act="supCopy" data-id="${sid}">${T('نسخ الرابط','Copy link')}</button><button class="btn" data-act="supOpen" data-id="${sid}">${T('فتح الصفحة','Open page')}</button>`}
+   ${!RO&&ADMIN&&c.portalToken?`<button class="btn red" data-act="supReset" data-id="${sid}">${T('إلغاء الرابط وإنشاء جديد','Revoke & create new link')}</button>`:''}</div></div>`;
+}
 const portalQ=new Set();let portalT=null;
 function queuePortalSync(cid){if(!cid||RO)return;portalQ.add(cid);clearTimeout(portalT);portalT=setTimeout(async()=>{const ids=[...portalQ];portalQ.clear();for(const id of ids){const c=S._customers.get(id);if(c&&c.portalToken){try{await syncPortal(id)}catch(e){console.error('portal sync',e)}}}},1500)}
 // documents written by the Claude connector carry portalDirty: refresh that customer's portal once
@@ -3443,6 +3486,7 @@ function onLocalChanges(col,snap){
     else if(col==='sales'||col==='quotes'||col==='sreturns')queuePortalSync(x.partyId);
     else if(col==='appointments')continue;
     else if(col==='payments'&&x.partyType==='customer')queuePortalSync(x.partyId);
+    if(col==='purchases'||col==='preturns'||(col==='payments'&&x.partyType==='supplier'))queueSupSync(x.partyId);
   }
 }
 function portalCard(cid){
@@ -3933,6 +3977,11 @@ const ACT={
   lang:()=>{closeSide();setLang(LANG==='en'?'ar':'en');if(!ROLE&&AUTHU!==undefined)resolveAccess()},
   emailPdf:()=>emailPdf(),supBalPdf:()=>supBalPdf(),pushOn:()=>pushOn(),mcpNew:()=>mcpNew(),mcpCopy:async()=>{const v=$('#mcp-url').value;try{await navigator.clipboard.writeText(v);toast(T('تم النسخ ✓','Copied ✓'))}catch(_){$('#mcp-url').select();toast(T('انسخ الرابط يدوياً','Copy the URL manually'))}},pushOff:()=>pushOff(),pushSave:()=>pushSave(),pushTest:()=>pushTest(),saveVapid:async()=>{const v=$('#s-vapid').value.trim();if(await W(()=>db.doc('meta/settings').update({vapidKey:v}),T('تم الحفظ ✓','Saved ✓')))render()},xmlDoc:o=>xmlDoc(o.k,o.id),lowStockPO:()=>lowStockPO(),custBalPdf:()=>custBalPdf(),exportJson:()=>exportJson(),
   portalWa:o=>portalWa(o.id),
+  supWa:async o=>{const w=window.open('','_blank');try{const link=await supPortalLink(o.id);const c=S._suppliers.get(o.id);const text=`${ST().company||''}\n${T('السلام عليكم','Hello')} ${c.name}\n${T('جميع فواتير المشتريات والمرتجعات وكشف الحساب على الرابط:','All purchase invoices, returns and the statement:')}\n${link}`;const url=waLink(c.phone,text)||`https://wa.me/?text=${encodeURIComponent(text)}`;if(w)w.location.href=url;else location.href=url}catch(e){console.error(e);if(w)w.close();toast(T('تعذر تجهيز الرابط','Could not prepare the link'))}},
+  supCopy:async o=>{try{const l=await supPortalLink(o.id);await navigator.clipboard.writeText(l);toast(T('تم نسخ الرابط ✓','Link copied ✓'))}catch(e){console.error(e);toast(T('تعذر النسخ','Could not copy'))}},
+  supOpen:o=>{const w=window.open('','_blank');supPortalLink(o.id).then(l=>{if(w)w.location.href=l}).catch(e=>{console.error(e);w&&w.close()})},
+  supReset:async o=>{if(!ADMIN)return deny();const c=S._suppliers.get(o.id);if(!c)return;if(!(await ask(T('إلغاء الرابط الحالي؟ لن يعمل الرابط القديم بعد الآن.','Revoke the current link? The old link will stop working.'),T('إلغاء الرابط','Revoke'),true)))return;const old=c.portalToken;const n=num(c.portalChunks);const t=newToken();
+    if(await W(()=>db.collection('suppliers').doc(o.id).update({portalToken:t,portalChunks:0}))){c.portalToken=t;c.portalChunks=0;await W(async()=>{if(old){await db.doc('portal/'+old).delete();for(let i=0;i<n;i++)await db.doc('portal/'+old+'_h'+i).delete()}});await syncSupPortal(o.id,t);toast(T('تم إنشاء رابط جديد ✓','New link created ✓'));render()}},
   portalCopy:async o=>{try{const l=await portalLink(o.id);await navigator.clipboard.writeText(l);toast(T('تم نسخ الرابط ✓','Link copied ✓'))}catch(e){toast(T('تعذر النسخ','Could not copy'))}},
   portalOpen:o=>{const w=window.open('','_blank');portalLink(o.id).then(l=>{if(w)w.location.href=l}).catch(()=>w&&w.close())},
   portalReset:async o=>{const c=S._customers.get(o.id);if(!(await ask(T('إلغاء الرابط الحالي؟ لن يعمل الرابط القديم بعد الآن.','Revoke the current link? The old link will stop working.'),T('إلغاء الرابط','Revoke'),true)))return;const old=c.portalToken;const t=newToken();if(await W(()=>db.collection('customers').doc(o.id).update({portalToken:t}))){c.portalToken=t;await W(()=>db.doc('portal/'+old).delete());await syncPortal(o.id,t);toast(T('تم إنشاء رابط جديد ✓','New link created ✓'));render()}},

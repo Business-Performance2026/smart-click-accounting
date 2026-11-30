@@ -121,7 +121,9 @@ const fdate=s=>{const m=String(s||'').match(/^(\d{4})-(\d{2})-(\d{2})/);return m
 let LANG=(()=>{try{return localStorage.getItem('plang')||''}catch(_){return ''}})();
 const T=(ar,en)=>LANG==='en'?en:ar;
 const token=new URLSearchParams(location.search).get('t')||'';
-let P=null,tab='inv',open=null;
+let P=null,tab='inv',open=null,DB=null;const CH={};
+const SUP=()=>P&&P.kind==='supplier';
+async function loadChunk(i){if(CH[i])return CH[i];const s=await getDoc(doc(DB,'portal',token+'_h'+i));CH[i]=s.exists()?(s.data().html||{}):{};return CH[i]}
 
 function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>t.classList.remove('on'),3000)}
 function setDir(){document.documentElement.lang=LANG;document.documentElement.dir=LANG==='en'?'ltr':'rtl'}
@@ -134,9 +136,10 @@ function render(){
   const cuName=LANG==='en'?(cu.nameEn||cu.name):cu.name;
   const due=P.invoices.reduce((s,x)=>s+Math.max(0,x.total-x.paid),0);
   const wa=c.phone?`https://wa.me/${(c.phone.replace(/\D/g,'').length===8?'968':'')+c.phone.replace(/\D/g,'')}`:'';
-  const head=`<div class="top">${P.logo?`<img src="${esc(P.logo)}" alt="">`:''}<div class="co"><b>${esc(coName)}</b><span>${T('بوابة العميل','Customer portal')}</span></div><button class="btn ghost" id="lang">🌐 ${LANG==='en'?'العربية':'English'}</button></div>`;
+  const head=`<div class="top">${P.logo?`<img src="${esc(P.logo)}" alt="">`:''}<div class="co"><b>${esc(coName)}</b><span>${SUP()?T('بوابة المورد','Supplier portal'):T('بوابة العميل','Customer portal')}</span></div><button class="btn ghost" id="lang">🌐 ${LANG==='en'?'العربية':'English'}</button></div>`;
   if(open){
-    const it=[...P.invoices,...P.quotes,...P.payments].find(x=>x.id===open)||(open==='__stmt'?{no:T('كشف الحساب','Statement'),html:P.statement}:null);
+    const it=[...P.invoices,...(P.returns||[]),...P.quotes,...P.payments].find(x=>x.id===open)||(open==='__stmt'?{no:T('كشف الحساب','Statement'),html:P.statement}:null);
+    if(it&&!it.html&&it.c!=null){const want=open;a.innerHTML=`${head}<div class="empty"><span class="spin"></span></div>`;$('#lang').onclick=toggleLang;loadChunk(it.c).then(h=>{it.html=h[it.id]||`<p style="padding:20px">${T('تعذر عرض المستند','Could not show this document')}</p>`;if(open===want)render()}).catch(e=>{console.error(e);toast(T('تعذر التحميل','Could not load'));open=null;render()});return}
     if(it){
       a.innerHTML=`${head}<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"><button class="btn" id="back">${LANG==='en'?'←':'→'} ${T('رجوع','Back')}</button><button class="btn pri" id="pdf">⬇︎ ${T('تنزيل PDF','Download PDF')}</button></div>
       <div class="paperwrap"><div class="paper" id="paper" dir="${P.printLang==='en'?'ltr':'rtl'}">${it.html}</div></div>`;
@@ -150,15 +153,16 @@ function render(){
   }
   const status=x=>`<span class="badge ${x.st.cls}">${esc(LANG==='en'?x.st.en:x.st.ar)}</span>`;
   const list=tab==='inv'?P.invoices.map(x=>`<div class="item" data-id="${esc(x.id)}"><div class="m"><div class="t num">${esc(x.no)}</div><div class="d">${fdate(x.date)} ${status(x)}</div></div><div class="a"><span class="num">${fmt(x.total)}</span>${x.total-x.paid>0.0005?`<div class="d neg">${T('المتبقي','Due')} <span class="num">${fmt(x.total-x.paid)}</span></div>`:''}</div></div>`)
+    :tab==='r'?(P.returns||[]).map(x=>`<div class="item" data-id="${esc(x.id)}"><div class="m"><div class="t num">${esc(x.no)}</div><div class="d">${fdate(x.date)}${x.inv?` · ${T('عن','for')} <span class="num">${esc(x.inv)}</span>`:''}</div></div><div class="a num">${fmt(x.total)}</div></div>`)
     :tab==='q'?P.quotes.map(x=>`<div class="item" data-id="${esc(x.id)}"><div class="m"><div class="t num">${esc(x.no)}</div><div class="d">${fdate(x.date)}${x.due?` · ${T('صالح حتى','Valid until')} ${fdate(x.due)}`:''} ${status(x)}</div></div><div class="a num">${fmt(x.total)}</div></div>`)
     :P.payments.map(x=>`<div class="item" data-id="${esc(x.id)}"><div class="m"><div class="t num">${esc(x.no)}</div><div class="d">${fdate(x.date)}${x.inv?` · <span class="num">${esc(x.inv)}</span>`:''}</div></div><div class="a num">${fmt(x.amount)}</div></div>`);
   a.innerHTML=`${head}
   <div class="card"><div class="hello">${T('مرحباً','Welcome')}<b>${esc(cuName)}</b></div>
-   <div class="stats"><div class="stat"><div class="k">${T('الرصيد المستحق','Balance due')}</div><div class="v ${P.balance>0.0005?'neg':''}"><span class="num">${fmt(P.balance)}</span> <small style="font-size:12px;font-weight:500">${esc(cur)}</small></div></div>
+   <div class="stats"><div class="stat"><div class="k">${SUP()?T('المستحق لكم علينا','Amount we owe you'):T('الرصيد المستحق','Balance due')}</div><div class="v ${P.balance>0.0005?'neg':''}"><span class="num">${fmt(P.balance)}</span> <small style="font-size:12px;font-weight:500">${esc(cur)}</small></div></div>
    <div class="stat"><div class="k">${T('عدد الفواتير','Invoices')}</div><div class="v num">${P.counts.invoices}</div></div>
    <div class="stat"><div class="k">${T('فواتير غير مدفوعة','Unpaid invoices')}</div><div class="v num">${P.invoices.filter(x=>x.total-x.paid>0.0005).length}</div></div></div>
    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><button class="btn" id="stmt">📄 ${T('كشف الحساب','Statement')}</button>${wa?`<a class="btn" href="${wa}" target="_blank" rel="noopener">💬 ${T('تواصل واتساب','WhatsApp us')}</a>`:''}</div></div>
-  <div class="tabs"><button data-tab="inv" class="${tab==='inv'?'on':''}">${T('الفواتير','Invoices')}</button>${P.quotes.length?`<button data-tab="q" class="${tab==='q'?'on':''}">${T('عروض الأسعار','Quotations')}</button>`:''}${P.payments.length?`<button data-tab="p" class="${tab==='p'?'on':''}">${T('المدفوعات','Payments')}</button>`:''}</div>
+  <div class="tabs"><button data-tab="inv" class="${tab==='inv'?'on':''}">${SUP()?T('فواتير المشتريات','Purchase invoices'):T('الفواتير','Invoices')}</button>${(P.returns||[]).length?`<button data-tab="r" class="${tab==='r'?'on':''}">${T('المرتجعات','Returns')}</button>`:''}${P.quotes.length?`<button data-tab="q" class="${tab==='q'?'on':''}">${T('عروض الأسعار','Quotations')}</button>`:''}${P.payments.length?`<button data-tab="p" class="${tab==='p'?'on':''}">${T('المدفوعات','Payments')}</button>`:''}</div>
   <div class="list">${list.join('')||`<div class="empty">${T('لا توجد بيانات','Nothing here yet')}</div>`}</div>
   ${P.counts.shown<P.counts.invoices&&tab==='inv'?`<p style="color:var(--mute);font-size:12.5px">${T('تظهر أحدث الفواتير وكل غير المدفوعة. للفواتير الأقدم تواصل معنا.','Showing recent and all unpaid invoices. Contact us for older ones.')}</p>`:''}
   <div class="foot">${esc(coName)}${c.phone?` · <span class="num">${esc(c.phone)}</span>`:''}${c.email?` · ${esc(c.email)}`:''}<br>${T('آخر تحديث','Last updated')}: ${fdate(P.updatedAt)}</div>`;
@@ -193,9 +197,9 @@ async function pdf(html,filename){
 (async()=>{
   if(!/^[A-Za-z0-9_-]{16,}$/.test(token)){P=null;if(!LANG)LANG='ar';render();return}
   try{
-    const db=getFirestore(initializeApp(firebaseConfig));
+    const db=getFirestore(initializeApp(firebaseConfig));DB=db;
     const s=await getDoc(doc(db,'portal',token));
-    P=s.exists()?s.data():null;
+    P=s.exists()?s.data():null;if(P&&(!P.company||!Array.isArray(P.invoices)))P=null;
   }catch(e){console.error(e);P=null}
   if(!LANG)LANG=P&&P.printLang==='en'?'en':'ar';
   document.title=P?(LANG==='en'?(P.company.nameEn||P.company.name):P.company.name)||document.title:document.title;

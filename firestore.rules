@@ -92,11 +92,11 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
-    // Customer portal: readable only by exact secret link (no listing).
+    // Customer & supplier portals: readable only by exact secret link (no listing). Supplier pages live in <token>_h<n> docs.
     match /portal/{token} {
       allow get: if true;
       allow list: if false;
-      allow write: if isStaff() && (lvl('sales') >= 2 || lvl('quotes') >= 2 || lvl('customers') >= 2 || lvl('finance') >= 2);
+      allow write: if isStaff() && (lvl('sales') >= 2 || lvl('quotes') >= 2 || lvl('customers') >= 2 || lvl('finance') >= 2 || lvl('purchases') >= 2 || lvl('suppliers') >= 2);
     }
 
     // Push notification devices: each user manages their own devices (Cloud Functions send the notifications).
