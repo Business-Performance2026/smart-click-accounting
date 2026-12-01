@@ -104,6 +104,7 @@ button{font:inherit;color:inherit}
  .paperwrap .paper table.lines td.lc::before{content:attr(data-l);display:block;font-size:10.5px;color:#888;font-weight:400}
  .paperwrap .paper table.lines td.lt{font-weight:700}
 }
+.flt{display:flex;gap:8px;margin:0 0 10px}.flt button{font:inherit;font-size:13.5px;padding:6px 14px;border-radius:999px;border:1px solid var(--line);background:#fff;color:inherit;cursor:pointer}.flt button.on{background:color-mix(in srgb,var(--pri) 12%,#fff);border-color:var(--pri);color:var(--pri);font-weight:600}.stat.tap{cursor:pointer}.stat.tap:active{opacity:.7}
 </style>
 </head>
 <body>
@@ -121,7 +122,7 @@ const fdate=s=>{const m=String(s||'').match(/^(\d{4})-(\d{2})-(\d{2})/);return m
 let LANG=(()=>{try{return localStorage.getItem('plang')||''}catch(_){return ''}})();
 const T=(ar,en)=>LANG==='en'?en:ar;
 const token=new URLSearchParams(location.search).get('t')||'';
-let P=null,tab='inv',open=null,DB=null;const CH={};
+let P=null,tab='inv',open=null,DB=null,unp=false;const CH={};
 const SUP=()=>P&&P.kind==='supplier';
 async function loadChunk(i){if(CH[i])return CH[i];const s=await getDoc(doc(DB,'portal',token+'_h'+i));CH[i]=s.exists()?(s.data().html||{}):{};return CH[i]}
 
@@ -152,7 +153,8 @@ function render(){
     open=null;
   }
   const status=x=>`<span class="badge ${x.st.cls}">${esc(LANG==='en'?x.st.en:x.st.ar)}</span>`;
-  const list=tab==='inv'?P.invoices.map(x=>`<div class="item" data-id="${esc(x.id)}"><div class="m"><div class="t num">${esc(x.no)}</div><div class="d">${fdate(x.date)} ${status(x)}</div></div><div class="a"><span class="num">${fmt(x.total)}</span>${x.total-x.paid>0.0005?`<div class="d neg">${T('المتبقي','Due')} <span class="num">${fmt(x.total-x.paid)}</span></div>`:''}</div></div>`)
+  const isUnp=x=>x.total-x.paid>0.0005;const nUnp=P.invoices.filter(isUnp).length;
+  const list=tab==='inv'?P.invoices.filter(x=>!unp||isUnp(x)).map(x=>`<div class="item" data-id="${esc(x.id)}"><div class="m"><div class="t num">${esc(x.no)}</div><div class="d">${fdate(x.date)} ${status(x)}</div></div><div class="a"><span class="num">${fmt(x.total)}</span>${x.total-x.paid>0.0005?`<div class="d neg">${T('المتبقي','Due')} <span class="num">${fmt(x.total-x.paid)}</span></div>`:''}</div></div>`)
     :tab==='r'?(P.returns||[]).map(x=>`<div class="item" data-id="${esc(x.id)}"><div class="m"><div class="t num">${esc(x.no)}</div><div class="d">${fdate(x.date)}${x.inv?` · ${T('عن','for')} <span class="num">${esc(x.inv)}</span>`:''}</div></div><div class="a num">${fmt(x.total)}</div></div>`)
     :tab==='q'?P.quotes.map(x=>`<div class="item" data-id="${esc(x.id)}"><div class="m"><div class="t num">${esc(x.no)}</div><div class="d">${fdate(x.date)}${x.due?` · ${T('صالح حتى','Valid until')} ${fdate(x.due)}`:''} ${status(x)}</div></div><div class="a num">${fmt(x.total)}</div></div>`)
     :P.payments.map(x=>`<div class="item" data-id="${esc(x.id)}"><div class="m"><div class="t num">${esc(x.no)}</div><div class="d">${fdate(x.date)}${x.inv?` · <span class="num">${esc(x.inv)}</span>`:''}</div></div><div class="a num">${fmt(x.amount)}</div></div>`);
@@ -160,14 +162,17 @@ function render(){
   <div class="card"><div class="hello">${T('مرحباً','Welcome')}<b>${esc(cuName)}</b></div>
    <div class="stats"><div class="stat"><div class="k">${SUP()?T('المستحق لكم علينا','Amount we owe you'):T('الرصيد المستحق','Balance due')}</div><div class="v ${P.balance>0.0005?'neg':''}"><span class="num">${fmt(P.balance)}</span> <small style="font-size:12px;font-weight:500">${esc(cur)}</small></div></div>
    <div class="stat"><div class="k">${T('عدد الفواتير','Invoices')}</div><div class="v num">${P.counts.invoices}</div></div>
-   <div class="stat"><div class="k">${T('فواتير غير مدفوعة','Unpaid invoices')}</div><div class="v num">${P.invoices.filter(x=>x.total-x.paid>0.0005).length}</div></div></div>
+   <div class="stat${nUnp?' tap':''}" ${nUnp?'id="unpStat"':''}><div class="k">${T('فواتير غير مدفوعة','Unpaid invoices')}</div><div class="v num">${nUnp}</div></div></div>
    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><button class="btn" id="stmt">📄 ${T('كشف الحساب','Statement')}</button>${wa?`<a class="btn" href="${wa}" target="_blank" rel="noopener">💬 ${T('تواصل واتساب','WhatsApp us')}</a>`:''}</div></div>
   <div class="tabs"><button data-tab="inv" class="${tab==='inv'?'on':''}">${SUP()?T('فواتير المشتريات','Purchase invoices'):T('الفواتير','Invoices')}</button>${(P.returns||[]).length?`<button data-tab="r" class="${tab==='r'?'on':''}">${T('المرتجعات','Returns')}</button>`:''}${P.quotes.length?`<button data-tab="q" class="${tab==='q'?'on':''}">${T('عروض الأسعار','Quotations')}</button>`:''}${P.payments.length?`<button data-tab="p" class="${tab==='p'?'on':''}">${T('المدفوعات','Payments')}</button>`:''}</div>
-  <div class="list">${list.join('')||`<div class="empty">${T('لا توجد بيانات','Nothing here yet')}</div>`}</div>
+  ${tab==='inv'&&P.invoices.length?`<div class="flt"><button data-unp="0" class="${unp?'':'on'}">${T('الكل','All')} <span class="num">${P.invoices.length}</span></button><button data-unp="1" class="${unp?'on':''}">${T('غير مدفوعة','Unpaid')} <span class="num">${nUnp}</span></button></div>`:''}
+  <div class="list">${list.join('')||`<div class="empty">${tab==='inv'&&unp?T('ما في فواتير غير مدفوعة 👍','No unpaid invoices 👍'):T('لا توجد بيانات','Nothing here yet')}</div>`}</div>
   ${P.counts.shown<P.counts.invoices&&tab==='inv'?`<p style="color:var(--mute);font-size:12.5px">${T('تظهر أحدث الفواتير وكل غير المدفوعة. للفواتير الأقدم تواصل معنا.','Showing recent and all unpaid invoices. Contact us for older ones.')}</p>`:''}
   <div class="foot">${esc(coName)}${c.phone?` · <span class="num">${esc(c.phone)}</span>`:''}${c.email?` · ${esc(c.email)}`:''}<br>${T('آخر تحديث','Last updated')}: ${fdate(P.updatedAt)}</div>`;
   a.querySelectorAll('[data-id]').forEach(el=>el.onclick=()=>{open=el.dataset.id;render();scrollTo(0,0)});
   a.querySelectorAll('[data-tab]').forEach(el=>el.onclick=()=>{tab=el.dataset.tab;render()});
+  a.querySelectorAll('[data-unp]').forEach(el=>el.onclick=()=>{unp=el.dataset.unp==='1';render()});
+  const us=$('#unpStat');if(us)us.onclick=()=>{tab='inv';unp=true;render();const l=a.querySelector('.flt');if(l)l.scrollIntoView({behavior:'smooth',block:'start'})};
   $('#stmt').onclick=()=>{open='__stmt';render();scrollTo(0,0)};
   $('#lang').onclick=toggleLang;
 }
