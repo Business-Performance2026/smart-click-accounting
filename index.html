@@ -589,6 +589,7 @@ function returnedQty(invId,exceptId){
 }
 const curSym=()=>{const c=ST().currency||'ر.ع.';return LANG==='en'&&c==='ر.ع.'?'OMR':c};
 const lineTotal=l=>{const g=num(l.qty)*num(l.price);return r3(l.discType==='a'?g-num(l.disc):g-g*num(l.disc)/100)};
+const puDisc=l=>num(l.qty)>0?num(l.disc)/num(l.qty):0;const puShow=l=>{const v=puDisc(l);return v?String(+v.toFixed(3)):''};
 const discLabel=l=>num(l.disc)?(l.discType==='a'?fmt(l.disc):fq(l.disc)+'%'):'';
 function calc(d){
   let sub=0,vb=0;
@@ -2782,7 +2783,7 @@ function renderLines(){
     return `<div class="ln" data-i="${i}" data-pid="${esc(l.productId||'')}" ${l.noStock?'data-ns="1"':''}>
     <div class="r1"><span class="l-drag" title="${T('اسحب لتغيير الترتيب','Drag to reorder')}">⋮⋮</span>${p&&p.img?`<img class="l-img" src="${esc(p.img)}" alt="">`:''}<input class="l-name" dir="auto" list="dl-products" value="${esc(l.name)}" placeholder="اسم الصنف أو الكود أو وصف حر" autocomplete="off">${E.d.lines.length>1?`<span class="l-mv"><button type="button" data-act="mvLine" data-i="${i}" data-d="-1" ${i===0?'disabled':''} title="${T('رفع','Move up')}" aria-label="${T('رفع','Move up')}">▲</button><button type="button" data-act="mvLine" data-i="${i}" data-d="1" ${i===E.d.lines.length-1?'disabled':''} title="${T('تنزيل','Move down')}" aria-label="${T('تنزيل','Move down')}">▼</button></span>`:''}<button type="button" class="l-del" data-act="rmLine" data-i="${i}" title="${T('حذف السطر','Remove line')}" aria-label="${T('حذف السطر','Remove line')}">✕</button></div>
     <textarea class="l-desc" rows="${Math.max(1,Math.min(4,String(l.desc||'').split('\n').length))}" placeholder="${T('الوصف / ملاحظات عن الصنف (اختياري)','Description / item notes (optional)')}">${esc(l.desc||'')}</textarea>
-    <div class="r2"><label>الكمية<input class="l-qty" inputmode="decimal" value="${esc(l.qty)}"></label><label>السعر<input class="l-price" inputmode="decimal" value="${esc(l.price)}" placeholder="0.000"></label><label>${T('الخصم','Discount')}<span class="dsc"><input class="l-disc" inputmode="decimal" value="${num(l.disc)||''}" placeholder="0"><button type="button" class="dsc-t" data-act="discType" data-t="${l.discType==='a'?'a':'p'}" title="${T('تبديل بين النسبة والمبلغ','Switch percent / amount')}">${l.discType==='a'?esc(curSym()):'%'}</button></span></label><label>الإجمالي<div class="tot num l-tot"></div></label></div>
+    <div class="r2"><label>الكمية<input class="l-qty" inputmode="decimal" value="${esc(l.qty)}"></label><label>السعر<input class="l-price" inputmode="decimal" value="${esc(l.price)}" placeholder="0.000"></label><label>${T('الخصم','Discount')}<span class="dsc"><input class="l-disc" inputmode="decimal" value="${l.discType==='a'?puShow(l):(num(l.disc)||'')}" ${l.discType==='a'&&num(l.disc)?`data-pu="${puDisc(l)}" data-pus="${puShow(l)}"`:''} placeholder="0"><button type="button" class="dsc-t" data-act="discType" data-t="${l.discType==='a'?'a':'p'}" title="${T('تبديل بين النسبة والمبلغ','Switch percent / amount')}">${l.discType==='a'?esc(curSym()):'%'}</button></span></label><label>الإجمالي<div class="tot num l-tot"></div></label></div>
     <label class="l-nv-l" style="display:${E&&E.d&&E.d.vatOn===false?'none':'flex'};align-items:center;gap:6px;font-size:12.5px;color:var(--muted);margin-top:4px"><input type="checkbox" class="l-novat" ${l.noVat?'checked':''} title="${T('بدون ضريبة','No VAT')}"> <span class="nv-t">${T('بدون ضريبة (معفى أو خارج النطاق)','No VAT (exempt / out of scope)')}</span></label>
     ${snRow(l,p)}
     <div class="stk">${p&&!p.service?'المتوفر: '+fq(st.get(p.id)||0)+' '+esc(p.unit||''):''}</div></div>`}).join('');
@@ -2799,7 +2800,7 @@ function renderLines(){
   });
 }
 function readLines(){
-  return $$('#e-lines .ln').map(el=>({nameEn:(el.dataset.pid&&S._products.get(el.dataset.pid)&&S._products.get(el.dataset.pid).nameEn)||'',productId:el.dataset.pid||'',name:$('.l-name',el).value.trim(),desc:($('.l-desc',el)?$('.l-desc',el).value.trim():''),qty:num($('.l-qty',el).value),price:num($('.l-price',el).value),disc:num($('.l-disc',el).value),discType:$('.dsc-t',el).dataset.t==='a'?'a':'p',serials:$('.l-sn',el)?splitSN($('.l-sn',el).value):[],warranty:$('.l-war',el)?num($('.l-war',el).value):0,noStock:el.dataset.ns==='1',noVat:!!($('.l-novat',el)&&$('.l-novat',el).checked)}));
+  return $$('#e-lines .ln').map(el=>({nameEn:(el.dataset.pid&&S._products.get(el.dataset.pid)&&S._products.get(el.dataset.pid).nameEn)||'',productId:el.dataset.pid||'',name:$('.l-name',el).value.trim(),desc:($('.l-desc',el)?$('.l-desc',el).value.trim():''),qty:num($('.l-qty',el).value),price:num($('.l-price',el).value),disc:(()=>{const i=$('.l-disc',el),a=$('.dsc-t',el).dataset.t==='a';if(!a)return num(i.value);const pu=i.dataset.pus!=null&&i.value.trim()===i.dataset.pus?num(i.dataset.pu):num(i.value);return pu*num($('.l-qty',el).value)})(),discType:$('.dsc-t',el).dataset.t==='a'?'a':'p',serials:$('.l-sn',el)?splitSN($('.l-sn',el).value):[],warranty:$('.l-war',el)?num($('.l-war',el).value):0,noStock:el.dataset.ns==='1',noVat:!!($('.l-novat',el)&&$('.l-novat',el).checked)}));
 }
 function onLineProduct(inp){
   if(linesBusy||!E)return;
@@ -2825,7 +2826,7 @@ function returnableLines(invKind,inv,exceptId){
   const done=returnedQty(inv.id,exceptId);
   // a coupon is not returned as a line: its discount is folded into the price of each discounted product instead
   const cp=invKind==='sales'&&inv.coupon?num(inv.coupon.pct)/100:0;const cpF=l=>{if(!cp||!l.productId)return 1;const p=S._products.get(l.productId);return p&&p.service?1:1-cp};const r6=x=>Math.round(x*1e6)/1e6;
-  return (inv.lines||[]).filter(l=>!(invKind==='sales'&&isCouponLine(l))).map(l=>{const key=l.productId||'n:'+l.name;const used=Math.min(done.get(key)||0,num(l.qty));done.set(key,Math.max(0,(done.get(key)||0)-num(l.qty)));return {productId:l.productId||'',name:l.name,nameEn:l.nameEn||'',...(l.desc?{desc:l.desc}:{}),qty:r3(num(l.qty)-used),price:r6(num(l.price)*cpF(l)),disc:(l.discType||'p')==='a'?r6(num(l.disc)*cpF(l)):num(l.disc),discType:l.discType||'p',serials:l.serials||[],warranty:l.warranty||0,...(l.noVat?{noVat:true}:{})}}).filter(l=>l.qty>0.0005);
+  return (inv.lines||[]).filter(l=>!(invKind==='sales'&&isCouponLine(l))).map(l=>{const key=l.productId||'n:'+l.name;const used=Math.min(done.get(key)||0,num(l.qty));done.set(key,Math.max(0,(done.get(key)||0)-num(l.qty)));return {productId:l.productId||'',name:l.name,nameEn:l.nameEn||'',...(l.desc?{desc:l.desc}:{}),qty:r3(num(l.qty)-used),price:r6(num(l.price)*cpF(l)),disc:(l.discType||'p')==='a'?r6(num(l.disc)*cpF(l)*(num(l.qty)>0?(num(l.qty)-used)/num(l.qty):0)):num(l.disc),discType:l.discType||'p',serials:l.serials||[],warranty:l.warranty||0,...(l.noVat?{noVat:true}:{})}}).filter(l=>l.qty>0.0005);
 }
 function fillFromInvoice(invId){
   if(!E||!invId)return;const k=KIND[E.kind];const inv=S['_'+k.ret].get(invId);if(!inv)return;
