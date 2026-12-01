@@ -3499,11 +3499,12 @@ function portalCard(cid){
    <div class="btns">${RO&&!c.portalToken?'':`<button class="btn pri" data-act="portalWa" data-id="${cid}">${T('إرسال الرابط واتساب','Send link on WhatsApp')}</button><button class="btn" data-act="portalCopy" data-id="${cid}">${T('نسخ الرابط','Copy link')}</button><button class="btn" data-act="portalOpen" data-id="${cid}">${T('فتح','Open')}</button>`}
    ${!RO&&ADMIN&&c.portalToken?`<button class="btn red" data-act="portalReset" data-id="${cid}">${T('إلغاء الرابط وإنشاء جديد','Revoke & create new link')}</button>`:''}</div></div>`;
 }
-async function portalWa(cid,docText){
+async function portalWa(cid,docText,name){
   const w=window.open('','_blank');
   try{
     const link=await portalLink(cid);const c=S._customers.get(cid);
-    const text=(docText?docText+'\n\n':`${ST().company||''}\n${T('عميلنا العزيز/','Dear')} ${c.name}\n`)+`${T('جميع فواتيركم وكشف الحساب على الرابط:','All your invoices and statement:')}\n${link}`;
+    const who=String(name||c.name||'').trim();const hi=`${T('السلام عليكم','Hello')}${who?' '+who:''}`;
+    const text=(docText?`${hi}\n\n${docText}\n\n`:`${hi}\n\n${ST().company||''}\n`)+`${T('جميع فواتيركم وكشف الحساب على الرابط:','All your invoices and statement:')}\n${link}`;
     const url=waLink(c.phone,text)||`https://wa.me/?text=${encodeURIComponent(text)}`;
     if(w)w.location.href=url;else location.href=url;
   }catch(e){console.error(e);if(w)w.close();toast(T('تعذر إنشاء الرابط','Could not create the link'))}
@@ -3987,7 +3988,7 @@ const ACT={
   portalCopy:async o=>{try{const l=await portalLink(o.id);await navigator.clipboard.writeText(l);toast(T('تم نسخ الرابط ✓','Link copied ✓'))}catch(e){toast(T('تعذر النسخ','Could not copy'))}},
   portalOpen:o=>{const w=window.open('','_blank');portalLink(o.id).then(l=>{if(w)w.location.href=l}).catch(()=>w&&w.close())},
   portalReset:async o=>{const c=S._customers.get(o.id);if(!(await ask(T('إلغاء الرابط الحالي؟ لن يعمل الرابط القديم بعد الآن.','Revoke the current link? The old link will stop working.'),T('إلغاء الرابط','Revoke'),true)))return;const old=c.portalToken;const n=num(c.portalChunks);const t=newToken();if(await W(()=>db.collection('customers').doc(o.id).update({portalToken:t,portalChunks:0}))){c.portalToken=t;c.portalChunks=0;await W(async()=>{if(old){await db.doc('portal/'+old).delete();for(let i=0;i<n;i++)await db.doc('portal/'+old+'_h'+i).delete()}});await syncPortal(o.id,t);toast(T('تم إنشاء رابط جديد ✓','New link created ✓'));render()}},
-  waDoc:o=>{const d=S['_'+o.k].get(o.id);const rem=o.k==='quotes'?0:num(d.total)-(derive().paid.get(d.id)||0);portalWa(d.partyId,`${ST().company||''}\n${o.k==='quotes'?T('عرض سعر','Quotation'):isWO(o.k)?T('أمر عمل','Work order'):T('فاتورة','Invoice')} ${docNo(o.k,d.no)}\n${T('التاريخ','Date')}: ${fdate(d.date)}\n${T('الإجمالي','Total')}: ${fmt(d.total)} ${ST().currency}${rem>0.0005?`\n${T('المتبقي','Balance due')}: ${fmt(rem)} ${ST().currency}`:''}`)},
+  waDoc:o=>{const d=S['_'+o.k].get(o.id);const rem=o.k==='quotes'?0:num(d.total)-(derive().paid.get(d.id)||0);portalWa(d.partyId,`${ST().company||''}\n${o.k==='quotes'?T('عرض سعر','Quotation'):isWO(o.k)?T('أمر عمل','Work order'):T('فاتورة','Invoice')} ${docNo(o.k,d.no)}\n${T('التاريخ','Date')}: ${fdate(d.date)}\n${T('الإجمالي','Total')}: ${fmt(d.total)} ${ST().currency}${rem>0.0005?`\n${T('المتبقي','Balance due')}: ${fmt(rem)} ${ST().currency}`:''}`,d.partyName)},
   authMode:o=>authScreen(o.m),
   resetPass:async()=>{const em=$('#a-email')&&$('#a-email').value.trim();if(!EMAIL_RE.test(em||'')){toast(T('اكتب بريدك أولاً','Type your email first'));return}try{await FB.fns.sendPasswordResetEmail(FB.auth,em);toast(T('أرسلنا رابط تغيير كلمة المرور لبريدك','Password reset link sent'),4000)}catch(e){toast(T('تعذر الإرسال','Could not send'))}},
   signOut:async()=>{await FB.fns.signOut(FB.auth);location.reload()},
