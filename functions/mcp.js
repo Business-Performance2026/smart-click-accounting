@@ -86,6 +86,35 @@ async function createNumbered(col, prefix, body, filter, exact) {
 async function log(action, col, docId, label) {
   await db.collection('activity').add({ at: nowIso(), by: 'claude', byEmail: 'claude', action, col, docId: docId || '', label: String(label || '').slice(0, 200), changes: [] }).catch(() => {});
 }
+// average purchase cost per product — same rules as the app (purchase discount, shipping spread, purchase returns)
+const SHIP_RE = /شحن|shipping|freight|توصيل/i;
+function avgCosts(prods, purchases, pret, pays) {
+  const P = new Map(prods.map(p => [p.id, p])); const cq = new Map(), cv = new Map();
+  prods.forEach(p => { const o = num(p.opening); cq.set(p.id, o); cv.set(p.id, o * num(p.cost)); });
+  const ratio = d => num(d.sub) > 0 ? (num(d.sub) - num(d.discount)) / num(d.sub) : 1;
+  const extra = new Map(); pays.forEach(p => { if (p.type === 'out' && p.partyType === 'expense' && p.shipFor) extra.set(p.shipFor, (extra.get(p.shipFor) || 0) + num(p.amount)); });
+  purchases.forEach(d => {
+    const lines = d.lines || [], rt = ratio(d);
+    const ship = lines.filter(l => !l.productId && SHIP_RE.test(String(l.name || ''))).reduce((a, l) => a + num(l.total), 0) * rt + num(extra.get(d.id));
+    const idx = lines.map((l, i) => i).filter(i => { const l = lines[i], q = P.get(l.productId); return l.productId && !l.noStock && !(q && q.service) && num(l.qty) > 0; });
+    const al = lines.map(() => 0);
+    if (ship > 0 && idx.length) { let w = idx.map(i => d.shipBy === 'qty' ? num(lines[i].qty) : num(lines[i].total)); let tw = w.reduce((a, x) => a + x, 0); if (tw <= 0) { w = idx.map(i => num(lines[i].qty)); tw = w.reduce((a, x) => a + x, 0); } idx.forEach((i, j) => { al[i] = ship * w[j] / tw; }); }
+    lines.forEach((l, i) => { if (!l.productId || l.noStock || !cq.has(l.productId)) return; cq.set(l.productId, cq.get(l.productId) + num(l.qty)); cv.set(l.productId, cv.get(l.productId) + num(l.total) * rt + al[i]); });
+  });
+  pret.forEach(d => { const rt = ratio(d); (d.lines || []).forEach(l => { if (!l.productId || !cq.has(l.productId)) return; cq.set(l.productId, cq.get(l.productId) - num(l.qty)); cv.set(l.productId, cv.get(l.productId) - num(l.total) * rt); }); });
+  const avg = new Map(); prods.forEach(p => { const q = cq.get(p.id); avg.set(p.id, q > 0 ? cv.get(p.id) / q : num(p.cost)); });
+  return avg;
+}
+// cost at the time of sale, stored on each sales line (keeps the old cost of lines already on the invoice)
+function stampCost(lines, D, oldLines) {
+  return lines.map(l => {
+    if (!l.productId) return l;
+    const o = (oldLines || []).find(x => x.productId === l.productId && x.cost != null);
+    const p = D.prods.find(x => x.id === l.productId);
+    const cost = o ? num(o.cost) : p && p.service ? 0 : r3(D.avg.has(l.productId) ? D.avg.get(l.productId) : num(p && p.cost));
+    return { ...l, cost };
+  });
+}
 async function derive() {
   const [sales, purchases, pays, sret, pret, prods, wos, custs, sups] = await Promise.all(['sales', 'purchases', 'payments', 'sreturns', 'preturns', 'products', 'workorders', 'customers', 'suppliers'].map(c => all(c).catch(() => [])));
   const paid = new Map(), cash = new Map(); const add = (m, k, v) => k && m.set(k, (m.get(k) || 0) + v);
@@ -102,7 +131,7 @@ async function derive() {
   sret.forEach(d => d.partyId && cust.has(d.partyId) && cust.set(d.partyId, cust.get(d.partyId) - num(d.total)));
   pret.forEach(d => d.partyId && sup.has(d.partyId) && sup.set(d.partyId, sup.get(d.partyId) - num(d.total)));
   pays.forEach(p => { const a = num(p.amount); if (p.partyType === 'customer' && cust.has(p.partyId)) cust.set(p.partyId, cust.get(p.partyId) + (p.type === 'in' ? -a : a)); if (p.partyType === 'supplier' && sup.has(p.partyId)) sup.set(p.partyId, sup.get(p.partyId) + (p.type === 'out' ? -a : a)); });
-  return { sales, purchases, pays, sret, pret, prods, custs, sups, paid, cash, stock: st, cust, sup };
+  return { sales, purchases, pays, sret, pret, prods, custs, sups, paid, cash, stock: st, cust, sup, avg: avgCosts(prods, purchases, pret, pays) };
 }
 function effDue(x, s) { return x.due || (x.date ? addDays(x.date, num(s.overdueDays) || 30) : ''); }
 function status(kind, d, D, s) {
@@ -173,6 +202,7 @@ async function buildDoc(kind, a, old, s, D) {
     }
   } else if (old) { lines = JSON.parse(JSON.stringify(old.lines || [])); }
   else return { error: 'lines are required.' };
+  if (kind === 'sales' && !a.migrated_from && !(old && old.migrated)) lines = stampCost(lines, D, old && old.lines);
   if (old && old.migrated && Array.isArray(a.lines)) lines.forEach(l => { const p = D.prods.find(x => x.id === l.productId); if (p && !p.service) l.noStock = true; });
   const date = a.date || (old ? old.date : todayM());
   let due = a.due != null ? a.due : old ? old.due : (kind === 'quotes' ? addDays(date, num(s.quoteDays) || 15) : kind === 'sales' && num(s.dueDays) ? addDays(date, num(s.dueDays)) : '');
@@ -334,7 +364,7 @@ async function callTool(name, a) {
       const body = { ...q, date, due: isQ && num(s.dueDays) ? addDays(date, num(s.dueDays)) : '', status: 'open', invoiceId: '', quoteId: isQ ? q.id : '', ...(isQ ? {} : { poId: q.id }), createdAt: nowIso(), createdBy: 'claude', updatedAt: nowIso(), updatedBy: 'claude', portalDirty: isQ };
       delete body.id; delete body.no; delete body.lastEmail; delete body.invoiceNo; delete body.remind1h;
       // a quote moved from Daftra never touched stock; the real sale made from it must deduct stock
-      if (isQ) { body.lines = (q.lines || []).map(l => { const x = { ...l }; delete x.noStock; return x; }); delete body.migrated; }
+      if (isQ) { body.lines = stampCost((q.lines || []).map(l => { const x = { ...l }; delete x.noStock; delete x.cost; return x; }), D); delete body.migrated; }
       if (!a.confirm) return ok(preview(dst, body, [], { action: `create ${KIND[dst].ar} from ${docNo(src, q.no)}` }));
       const { id, no } = await createNumbered(dst, KIND[dst].prefix, body);
       await db.collection(src).doc(q.id).update({ status: isQ ? 'converted' : 'received', invoiceId: id, ...(isQ ? {} : { invoiceNo: docNo(dst, no) }), updatedAt: nowIso(), portalDirty: isQ });
