@@ -138,14 +138,16 @@ service cloud.firestore {
     match /quoteResp/{rid} {
       allow get: if true;
       allow list: if isStaff();
-      allow create: if request.resource.data.keys().hasOnly(['token', 'quoteId', 'action', 'note', 'at'])
+      allow create: if request.resource.data.keys().hasOnly(['token', 'quoteId', 'k', 'action', 'note', 'at'])
         && request.resource.data.token is string && request.resource.data.token.matches('[A-Za-z0-9_-]{16,64}')
         && request.resource.data.quoteId is string && request.resource.data.quoteId.size() <= 40
-        && rid == request.resource.data.token + '_' + request.resource.data.quoteId
+        && request.resource.data.k is string && request.resource.data.k.matches('[0-9x]{1,17}')
+        && rid == request.resource.data.token + '_' + request.resource.data.quoteId + '_' + request.resource.data.k
         && request.resource.data.action in ['accept', 'reject']
         && (!('note' in request.resource.data) || (request.resource.data.note is string && request.resource.data.note.size() <= 500))
         && request.resource.data.at == request.time
         && exists(/databases/$(database)/documents/portal/$(request.resource.data.token))
+        && get(/databases/$(database)/documents/portal/$(request.resource.data.token)).data.get('quoteKeys', {}).get(request.resource.data.quoteId, '') == request.resource.data.k
         && request.resource.data.quoteId in get(/databases/$(database)/documents/portal/$(request.resource.data.token)).data.get('quoteIds', []);
       allow update, delete: if isAdmin();
     }

@@ -3410,6 +3410,8 @@ async function portalLink(cid){
   return `${portalBase()}?t=${t}`;
 }
 /* customer portal: every invoice, open quotes, every payment; document pages split into extra docs (portal/{token}_h{i}) */
+// identifies this exact quotation (a deleted quote's number can be reused by a new one)
+const qKey=x=>String(x.createdAt||'').replace(/\D/g,'').slice(0,17)||'x';
 async function syncPortal(cid,token){
   const c=S._customers.get(cid);token=token||(c&&c.portalToken);if(!token||RO||!c)return;const s=ST();const d=derive();
   const ord=(a,b)=>(b.date+String(b.no).padStart(8,'0')).localeCompare(a.date+String(a.no).padStart(8,'0'));
@@ -3417,7 +3419,7 @@ async function syncPortal(cid,token){
   PORTAL_RENDER=true;PORTAL_IMGS.clear();
   try{
     invoices=S.sales.filter(x=>x.partyId===cid).sort(ord).map(x=>{const [ar,cls]=invStatus('sales',x);pages.push([x.id,paperDoc('sales',x)]);const pi=payInfo(x,d.paid.get(x.id)||0);return {id:x.id,no:docNo('sales',x.no),date:x.date,due:effDue(x)||'',total:num(x.total),paid:r3(d.paid.get(x.id)||0),st:{ar,en:EN[ar]||ar,cls},...(pi?{pay:pi}:{})}});
-    quotes=S.quotes.filter(x=>x.partyId===cid&&x.status!=='converted'&&x.status!=='rejected').sort(ord).slice(0,30).map(x=>{const [ar,cls]=invStatus('quotes',x);pages.push([x.id,paperDoc('quotes',x)]);return {id:x.id,no:docNo('quotes',x.no),date:x.date,due:x.due||'',total:num(x.total),st:{ar,en:EN[ar]||ar,cls},ok:!x.due||x.due>=today()}});
+    quotes=S.quotes.filter(x=>x.partyId===cid&&x.status!=='converted'&&x.status!=='rejected').sort(ord).slice(0,30).map(x=>{const [ar,cls]=invStatus('quotes',x);pages.push([x.id,paperDoc('quotes',x)]);return {id:x.id,no:docNo('quotes',x.no),date:x.date,due:x.due||'',total:num(x.total),st:{ar,en:EN[ar]||ar,cls},ok:!x.due||x.due>=today(),k:qKey(x)}});
     pays=S.payments.filter(p=>p.partyType==='customer'&&p.partyId===cid).sort((a,b)=>b.date.localeCompare(a.date)).map(p=>{pages.push([p.id,paperPay(p)]);return {id:p.id,no:payNo(p),date:p.date,amount:num(p.amount),type:p.type,inv:p.invoiceNo||''}});
     statement=statementHtml('customers',cid);
     images=Object.fromEntries([...PORTAL_IMGS].map(id=>[id,(S._products.get(id)||{}).img||'']).filter(x=>x[1]));
@@ -3428,7 +3430,7 @@ async function syncPortal(cid,token){
   for(const L of [invoices,quotes,pays])for(const x of L)x.c=where.get(x.id);
   const data={v:2,token,customer:{name:c.name,nameEn:c.nameEn||'',phone:c.phone||''},balance:r3(d.cust.get(cid)||0),currency:s.currency,printLang:PLANG(),
     company:{name:s.company||'',nameEn:s.companyEn||'',phone:s.phone||'',email:s.email||'',address:s.address||'',vatNo:s.vatNo||'',bank:s.bank||''},logo:s.logo||'',
-    invoices,quotes,quoteIds:quotes.filter(q=>q.ok).map(q=>q.id),payments:pays,statement,chunks:chunks.length,counts:{invoices:invoices.length,shown:invoices.length},images,updatedAt:nowIso()};
+    invoices,quotes,quoteIds:quotes.filter(q=>q.ok).map(q=>q.id),quoteKeys:Object.fromEntries(quotes.filter(q=>q.ok).map(q=>[q.id,q.k])),payments:pays,statement,chunks:chunks.length,counts:{invoices:invoices.length,shown:invoices.length},images,updatedAt:nowIso()};
   // product photos go only if they fit in the main doc (pages show without them otherwise)
   if(utf8Len(JSON.stringify(data))>950000)data.images={};
   for(let i=0;i<chunks.length;i++)await db.doc('portal/'+token+'_h'+i).set({html:chunks[i]});

@@ -132,13 +132,13 @@ let P=null,tab='inv',open=null,DB=null,unp=false,ASK=null;const CH={},RESP={};
 const SUP=()=>P&&P.kind==='supplier';
 async function loadChunk(i){if(CH[i])return CH[i];const s=await getDoc(doc(DB,'portal',token+'_h'+i));CH[i]=s.exists()?(s.data().html||{}):{};return CH[i]}
 
-const canAns=x=>!SUP()&&x.ok&&(P.quoteIds||[]).includes(x.id);
+const qk=x=>x.id+'_'+(x.k||'x');const canAns=x=>!SUP()&&x.ok&&!!x.k&&(P.quoteKeys||{})[x.id]===x.k;
 const respBadge=r=>r?(r.action==='accept'?`<span class="badge b-green">✅ ${T('تمت موافقتك','You approved')}</span>`:`<span class="badge b-red">${T('تم الرفض','Declined')}</span>`):'';
 const payBtn=(x,big)=>x.pay?`<a class="paynow${big?' big':''}" href="${esc(x.pay.url)}" target="_blank" rel="noopener">💳 ${T('ادفع الآن','Pay now')}${x.pay.label?` — ${esc(x.pay.label)}`:''} · <span class="num">${fmt(x.pay.amt)}</span></a>`:'';
-async function loadResp(){const ids=(P.quoteIds||[]);await Promise.all(ids.map(async id=>{try{const r=await getDoc(doc(DB,'quoteResp',token+'_'+id));if(r.exists())RESP[id]=r.data()}catch(_){}}))}
-async function answer(id,action){
+async function loadResp(){await Promise.all(Object.entries(P.quoteKeys||{}).map(async([id,k])=>{try{const r=await getDoc(doc(DB,'quoteResp',token+'_'+id+'_'+k));if(r.exists())RESP[id+'_'+k]=r.data()}catch(_){}}))}
+async function answer(it,action){const id=it.id,k=it.k;
   const note=(($('#qnote')||{}).value||'').trim().slice(0,500);const b=$('#qgo');if(b){b.disabled=true;b.innerHTML='<span class="spin"></span>'}
-  try{await setDoc(doc(DB,'quoteResp',token+'_'+id),{token,quoteId:id,action,...(note?{note}:{}),at:serverTimestamp()});RESP[id]={action,note};ASK=null;
+  try{await setDoc(doc(DB,'quoteResp',token+'_'+id+'_'+k),{token,quoteId:id,k,action,...(note?{note}:{}),at:serverTimestamp()});RESP[qk(it)]={action,note};ASK=null;
     toast(action==='accept'?T('شكراً! وصلتنا موافقتك وبنتواصل معك ✅','Thank you! We received your approval ✅'):T('تم إرسال ردك','Your reply was sent'))}
   catch(e){console.error(e);toast(T('تعذر الإرسال، حاول مرة ثانية','Could not send, please try again'));if(b){b.disabled=false}}
   render()}
@@ -160,11 +160,11 @@ function render(){
     if(it){
       a.innerHTML=`${head}<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"><button class="btn" id="back">${LANG==='en'?'←':'→'} ${T('رجوع','Back')}</button><button class="btn pri" id="pdf">⬇︎ ${T('تنزيل PDF','Download PDF')}</button></div>
       ${it.pay?`<div style="margin-bottom:12px">${payBtn(it,1)}</div>`:''}
-      ${P.quotes.includes(it)&&canAns(it)?`<div class="card qact">${RESP[it.id]?`<div>${respBadge(RESP[it.id])} ${RESP[it.id].action==='accept'?T('بنتواصل معك قريباً.','We will contact you soon.'):''}</div>`:ASK?`<b>${ASK==='accept'?T('تأكيد الموافقة على عرض السعر؟','Confirm you approve this quotation?'):T('تأكيد رفض عرض السعر؟','Confirm you decline this quotation?')}</b><textarea id="qnote" maxlength="500" placeholder="${T('ملاحظة (اختياري)','Note (optional)')}"></textarea><div class="qbtns"><button class="btn ${ASK==='accept'?'ok':'no'}" id="qgo">${ASK==='accept'?T('نعم، أوافق','Yes, I approve'):T('نعم، أرفض','Yes, decline')}</button><button class="btn" id="qcancel">${T('إلغاء','Cancel')}</button></div>`:`<div class="qbtns"><button class="btn ok" data-ask="accept">✅ ${T('موافق على العرض','Approve quotation')}</button><button class="btn no" data-ask="reject">❌ ${T('رفض','Decline')}</button></div>`}</div>`:''}
+      ${P.quotes.includes(it)&&canAns(it)?`<div class="card qact">${RESP[qk(it)]?`<div>${respBadge(RESP[qk(it)])} ${RESP[qk(it)].action==='accept'?T('بنتواصل معك قريباً.','We will contact you soon.'):''}</div>`:ASK?`<b>${ASK==='accept'?T('تأكيد الموافقة على عرض السعر؟','Confirm you approve this quotation?'):T('تأكيد رفض عرض السعر؟','Confirm you decline this quotation?')}</b><textarea id="qnote" maxlength="500" placeholder="${T('ملاحظة (اختياري)','Note (optional)')}"></textarea><div class="qbtns"><button class="btn ${ASK==='accept'?'ok':'no'}" id="qgo">${ASK==='accept'?T('نعم، أوافق','Yes, I approve'):T('نعم، أرفض','Yes, decline')}</button><button class="btn" id="qcancel">${T('إلغاء','Cancel')}</button></div>`:`<div class="qbtns"><button class="btn ok" data-ask="accept">✅ ${T('موافق على العرض','Approve quotation')}</button><button class="btn no" data-ask="reject">❌ ${T('رفض','Decline')}</button></div>`}</div>`:''}
       <div class="paperwrap"><div class="paper" id="paper" dir="${P.printLang==='en'?'ltr':'rtl'}">${it.html}</div></div>`;
       a.querySelectorAll('[data-ask]').forEach(el=>el.onclick=()=>{ASK=el.dataset.ask;render()});
       if($('#qcancel'))$('#qcancel').onclick=()=>{ASK=null;render()};
-      if($('#qgo'))$('#qgo').onclick=()=>answer(it.id,ASK);
+      if($('#qgo'))$('#qgo').onclick=()=>answer(it,ASK);
       a.querySelectorAll('img[data-logo]').forEach(i=>{if(P.logo)i.src=P.logo;else i.remove()});
       a.querySelectorAll('img[data-pimg]').forEach(i=>{const v=(P.images||{})[i.dataset.pimg];if(v)i.src=v;else i.remove()});
       $('#back').onclick=()=>{open=null;ASK=null;render();scrollTo(0,0)};
@@ -177,7 +177,7 @@ function render(){
   const isUnp=x=>x.total-x.paid>0.0005;const nUnp=P.invoices.filter(isUnp).length;
   const list=tab==='inv'?P.invoices.filter(x=>!unp||isUnp(x)).map(x=>`<div class="item" data-id="${esc(x.id)}"><div class="m"><div class="t num">${esc(x.no)}</div><div class="d">${fdate(x.date)} ${status(x)}</div></div><div class="a"><span class="num">${fmt(x.total)}</span>${x.total-x.paid>0.0005?`<div class="d neg">${T('المتبقي','Due')} <span class="num">${fmt(x.total-x.paid)}</span></div>`:''}${x.pay?`<div class="d"><span class="badge pay">💳 ${T('ادفع الآن','Pay now')}</span></div>`:''}</div></div>`)
     :tab==='r'?(P.returns||[]).map(x=>`<div class="item" data-id="${esc(x.id)}"><div class="m"><div class="t num">${esc(x.no)}</div><div class="d">${fdate(x.date)}${x.inv?` · ${T('عن','for')} <span class="num">${esc(x.inv)}</span>`:''}</div></div><div class="a num">${fmt(x.total)}</div></div>`)
-    :tab==='q'?P.quotes.map(x=>`<div class="item" data-id="${esc(x.id)}"><div class="m"><div class="t num">${esc(x.no)}</div><div class="d">${fdate(x.date)}${x.due?` · ${T('صالح حتى','Valid until')} ${fdate(x.due)}`:''} ${RESP[x.id]?respBadge(RESP[x.id]):status(x)}${canAns(x)&&!RESP[x.id]?` <span class="badge pay">${T('بانتظار موافقتك','Awaiting your approval')}</span>`:''}</div></div><div class="a num">${fmt(x.total)}</div></div>`)
+    :tab==='q'?P.quotes.map(x=>`<div class="item" data-id="${esc(x.id)}"><div class="m"><div class="t num">${esc(x.no)}</div><div class="d">${fdate(x.date)}${x.due?` · ${T('صالح حتى','Valid until')} ${fdate(x.due)}`:''} ${RESP[qk(x)]?respBadge(RESP[qk(x)]):status(x)}${canAns(x)&&!RESP[qk(x)]?` <span class="badge pay">${T('بانتظار موافقتك','Awaiting your approval')}</span>`:''}</div></div><div class="a num">${fmt(x.total)}</div></div>`)
     :P.payments.map(x=>`<div class="item" data-id="${esc(x.id)}"><div class="m"><div class="t num">${esc(x.no)}</div><div class="d">${fdate(x.date)}${x.inv?` · <span class="num">${esc(x.inv)}</span>`:''}</div></div><div class="a num">${fmt(x.amount)}</div></div>`);
   a.innerHTML=`${head}
   <div class="card"><div class="hello">${T('مرحباً','Welcome')}<b>${esc(cuName)}</b></div>
