@@ -481,4 +481,36 @@ exports.mcpHandler = async (req, res) => {
   if (!r) { res.status(202).send(''); return; }
   res.json(r);
 };
+// customer answered a quotation from the portal page (quoteResp/{token}_{quoteId}).
+// accept → the quotation becomes a sales invoice (same as convert_quote_to_invoice, due date left empty); reject → status rejected.
+async function quoteResponse(r) {
+  if (!r || !/^[A-Za-z0-9_-]{16,64}$/.test(String(r.token || '')) || !['accept', 'reject'].includes(r.action)) return { skip: 'bad request' };
+  const pt = await db.doc('portal/' + r.token).get(); if (!pt.exists || !(pt.data().quoteIds || []).includes(r.quoteId)) return { skip: 'not offered' };
+  const cs = await db.collection('customers').where('portalToken', '==', r.token).limit(1).get(); if (cs.empty) return { skip: 'no customer' };
+  const qs = await db.collection('quotes').doc(String(r.quoteId)).get(); if (!qs.exists) return { skip: 'no quote' };
+  const q = { id: qs.id, ...qs.data() };
+  if (q.partyId !== cs.docs[0].id) return { skip: 'other customer' };
+  if (q.status === 'converted' || q.status === 'rejected') return { skip: 'closed' };
+  if (q.due && q.due < todayM()) return { skip: 'expired' };
+  const note = String(r.note || '').slice(0, 500), resp = { action: r.action, note, at: nowIso() };
+  const base = { quoteNo: docNo('quotes', q.no), name: q.partyName || '', total: num(q.total), note };
+  if (r.action === 'reject') {
+    await db.collection('quotes').doc(q.id).update({ status: 'rejected', custResp: resp, updatedAt: nowIso(), updatedBy: 'portal', portalDirty: true });
+    await log('update', 'quotes', q.id, `${base.quoteNo} · ${base.name} — رفض العميل العرض${note ? ': ' + note : ''}`);
+    return { rejected: true, ...base };
+  }
+  const D = await derive();
+  const body = { ...q, date: todayM(), due: '', status: 'open', invoiceId: '', quoteId: q.id, custApproved: resp, createdAt: nowIso(), createdBy: 'portal', updatedAt: nowIso(), updatedBy: 'portal', portalDirty: true };
+  delete body.id; delete body.no; delete body.lastEmail; delete body.invoiceNo; delete body.remind1h; delete body.migrated; delete body.custResp;
+  body.lines = stampCost((q.lines || []).map(l => { const x = { ...l }; delete x.noStock; delete x.cost; return x; }), D);
+  // claim the quotation first so two clicks can never make two invoices
+  const claimed = await db.runTransaction(async t => { const c = await t.get(db.collection('quotes').doc(q.id)); const st = (c.data() || {}).status; if (st === 'converted' || st === 'rejected' || (c.data() || {}).custResp) return false; t.update(c.ref, { custResp: resp }); return true; });
+  if (!claimed) return { skip: 'closed' };
+  const { id, no } = await createNumbered('sales', 'INV', body);
+  await db.collection('quotes').doc(q.id).update({ status: 'converted', invoiceId: id, updatedAt: nowIso(), updatedBy: 'portal', portalDirty: true });
+  await log('create', 'sales', id, `${docNo('sales', no)} · ${base.name} (${base.quoteNo}) — موافقة العميل من الرابط`);
+  return { invoice: docNo('sales', no), invoiceId: id, ...base };
+}
+
+exports.quoteResponse = quoteResponse;
 exports._test = { callTool, handle, TOOLS };

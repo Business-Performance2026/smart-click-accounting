@@ -133,6 +133,22 @@ service cloud.firestore {
       allow read: if isStaff();
       allow write: if isStaff() && lvl('sales') >= 2;
     }
+    // a customer approves / declines a quotation from the portal page. Doc id = <portal token>_<quote id>,
+    // so only someone holding that customer's link can write or read it; one answer per quote (no updates).
+    match /quoteResp/{rid} {
+      allow get: if true;
+      allow list: if isStaff();
+      allow create: if request.resource.data.keys().hasOnly(['token', 'quoteId', 'action', 'note', 'at'])
+        && request.resource.data.token is string && request.resource.data.token.matches('[A-Za-z0-9_-]{16,64}')
+        && request.resource.data.quoteId is string && request.resource.data.quoteId.size() <= 40
+        && rid == request.resource.data.token + '_' + request.resource.data.quoteId
+        && request.resource.data.action in ['accept', 'reject']
+        && (!('note' in request.resource.data) || (request.resource.data.note is string && request.resource.data.note.size() <= 500))
+        && request.resource.data.at == request.time
+        && exists(/databases/$(database)/documents/portal/$(request.resource.data.token))
+        && request.resource.data.quoteId in get(/databases/$(database)/documents/portal/$(request.resource.data.token)).data.get('quoteIds', []);
+      allow update, delete: if isAdmin();
+    }
     match /couponPub/{tok} {
       allow get: if true;
       allow list: if false;

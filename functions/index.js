@@ -79,7 +79,18 @@ async function docCreated(kind, e) {
   await send('doc', `${label}: ${PREFIX[kind]}-${pad(d.no)}`, `${d.partyName || ''} · ${fmt(d.total)} ${cur}`,
     { exclude: d.createdBy, adminOnly: true, url: APP_URL + '#' + kind, tag: kind + '-' + e.params.id });
 }
-exports.onSale = onDocumentCreated('sales/{id}', e => docCreated('sales', e));
+exports.onSale = onDocumentCreated('sales/{id}', e => { const d = e.data && e.data.data(); if (d && d.createdBy === 'portal') return; return docCreated('sales', e); });
+
+// ✅ customer approved / declined a quotation from their link
+exports.onQuoteResp = onDocumentCreated('quoteResp/{rid}', async e => {
+  const r = e.data && e.data.data(); if (!r) return;
+  let out; try { out = await require('./mcp').quoteResponse(r); } catch (err) { console.error(err); out = { skip: 'error: ' + String(err.message || err).slice(0, 200) }; }
+  await e.data.ref.update({ result: out, doneAt: new Date().toISOString() }).catch(() => {});
+  const s = await settings(); const cur = s.currency || 'ر.ع.';
+  const note = out.note ? ` · «${String(out.note).slice(0, 120)}»` : '';
+  if (out.invoice) await send('doc', `✅ ${out.name} وافق على ${out.quoteNo}`, `صار فاتورة ${out.invoice} · ${fmt(out.total)} ${cur}${note}`, { adminOnly: true, anyPref: true, url: APP_URL + '#sales', tag: 'qr-' + e.params.rid });
+  else if (out.rejected) await send('doc', `❌ ${out.name} رفض ${out.quoteNo}`, `${fmt(out.total)} ${cur}${note}`, { adminOnly: true, anyPref: true, url: APP_URL + '#quotes', tag: 'qr-' + e.params.rid });
+});
 exports.onQuote = onDocumentCreated('quotes/{id}', e => docCreated('quotes', e));
 
 // 🔔 test notification requested from the app (Settings → Notifications)
