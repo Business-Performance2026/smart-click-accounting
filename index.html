@@ -713,7 +713,10 @@ async function dlWrite(id,vals,txt,silent){
 }
 /* product picker for document lines: list with photos under the field (replaces the keyboard suggestions) */
 let PP=null;
-function ppEl(){let b=document.getElementById('ppick');if(!b){b=document.createElement('div');b.id='ppick';b.className='ppick';b.addEventListener('pointerdown',e=>{const it=e.target.closest('[data-pp]');e.preventDefault();if(it)ppChoose(+it.dataset.pp)});document.body.appendChild(b)}return b}
+function ppEl(){let b=document.getElementById('ppick');if(!b){b=document.createElement('div');b.id='ppick';b.className='ppick';// pick on a tap/click (finger lifted without moving); moving the finger just scrolls the list
+let st=null;b.addEventListener('pointerdown',e=>{if(e.pointerType==='mouse')e.preventDefault();st={x:e.clientX,y:e.clientY,t:Date.now(),top:b.scrollTop}});
+b.addEventListener('pointerup',e=>{const it=e.target.closest('[data-pp]');if(!st||!it)return;const moved=Math.abs(e.clientX-st.x)>8||Math.abs(e.clientY-st.y)>8||Math.abs(b.scrollTop-st.top)>4;st=null;if(!moved){e.preventDefault();ppChoose(+it.dataset.pp)}});
+b.addEventListener('pointercancel',()=>{st=null});document.body.appendChild(b)}return b}
 function ppHide(){const b=document.getElementById('ppick');if(b)b.style.display='none';PP=null}
 function ppShow(inp){
   if(!E||!inp||!document.body.contains(inp))return ppHide();
