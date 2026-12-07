@@ -309,6 +309,11 @@ body.noprice .ln .r2>label:not(:first-child),body.noprice .l-nv-l,body.noprice t
  .ln .l-drag:active{cursor:grabbing}
  .ln .l-mv{display:none}
  .ln .l-img{grid-column:2;grid-row:1;width:40px;height:40px}
+ .ppick{display:none;position:fixed;z-index:9999;background:var(--card,#fff);border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.18);overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+ .pp-it{display:flex;align-items:center;gap:10px;padding:8px 10px;cursor:pointer;border-bottom:1px solid var(--line)}
+ .pp-it:last-child{border-bottom:0}.pp-it:hover,.pp-it.on{background:color-mix(in srgb,var(--pri) 9%,transparent)}
+ .pp-it img,.pp-noimg{width:46px;height:46px;flex:0 0 46px;border-radius:8px;object-fit:contain;background:#f3f4f6;display:flex;align-items:center;justify-content:center;font-size:20px}
+ .pp-t{flex:1;min-width:0}.pp-n{font-weight:600;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.pp-d{font-size:12px;color:var(--mute);margin-top:2px}.pp-d .neg{color:#b42318}.pp-p{font-weight:600;font-size:13px;white-space:nowrap}
  .ln .r1 .l-name{grid-column:3;grid-row:1;width:100%}
  .ln .l-desc{grid-column:4;grid-row:1;margin-top:0;min-height:40px}
  .ln .r2>label{font-size:0;margin:0}
@@ -705,6 +710,36 @@ async function dlWrite(id,vals,txt,silent){
   const dlog=[...(d.dlog||[]),{at:nowIso(),by:MYID||'',txt:String(txt||'').slice(0,400)}].slice(-60);
   return W(()=>db.collection('sales').doc(id).update({dl,dlog,dlAt:nowIso()}),silent?'':T('تم الحفظ ✓','Saved ✓'));
 }
+/* product picker for document lines: list with photos under the field (replaces the keyboard suggestions) */
+let PP=null;
+function ppEl(){let b=document.getElementById('ppick');if(!b){b=document.createElement('div');b.id='ppick';b.className='ppick';b.addEventListener('pointerdown',e=>{const it=e.target.closest('[data-pp]');e.preventDefault();if(it)ppChoose(+it.dataset.pp)});document.body.appendChild(b)}return b}
+function ppHide(){const b=document.getElementById('ppick');if(b)b.style.display='none';PP=null}
+function ppShow(inp){
+  if(!E||!inp||!document.body.contains(inp))return ppHide();
+  const q=norm(inp.value),words=q.split(/\s+/).filter(Boolean),st=derive().stock,buy=['purchases','preturns','porders'].includes(E.kind);
+  let list=S.products.filter(p=>{if(!words.length)return true;const h=norm([p.name,p.nameEn,p.code,p.category].filter(Boolean).join(' '));return words.every(w=>h.includes(w))});
+  if(q)list.sort((a,b)=>(norm(b.name).startsWith(q)||norm(b.code||'')===q?1:0)-(norm(a.name).startsWith(q)||norm(a.code||'')===q?1:0));
+  list=list.slice(0,40);
+  if(!list.length||(list.length===1&&norm(list[0].name)===q))return ppHide();
+  PP={inp,list,i:-1};const b=ppEl();
+  b.innerHTML=list.map((p,i)=>{const sq=st.get(p.id);return `<div class="pp-it" data-pp="${i}">${p.img?`<img src="${esc(p.img)}" alt="" loading="lazy">`:`<span class="pp-noimg">📦</span>`}<div class="pp-t"><div class="pp-n" dir="auto">${esc(p.name)}</div><div class="pp-d">${p.code?`<span dir="ltr">${esc(p.code)}</span> · `:''}${p.service?T('خدمة','Service'):`${T('متوفر','In stock')} <b class="num${num(sq)<=0?' neg':''}">${fq(sq||0)}</b>`}</div></div><div class="pp-p num">${fmt(buy?num(p.cost):num(p.price))}</div></div>`}).join('');
+  ppPlace();b.style.display='block';b.scrollTop=0;
+}
+function ppPlace(){
+  if(!PP)return;const b=ppEl(),r=PP.inp.getBoundingClientRect(),vv=window.visualViewport,vh=vv?vv.height+vv.offsetTop:innerHeight;
+  const below=vh-r.bottom-8,above=r.top-8,up=below<220&&above>below;
+  b.style.left=Math.max(6,r.left)+'px';b.style.width=Math.min(Math.max(r.width,300),innerWidth-12)+'px';
+  if(r.left+parseFloat(b.style.width)>innerWidth-6)b.style.left=Math.max(6,innerWidth-6-parseFloat(b.style.width))+'px';
+  b.style.maxHeight=Math.max(160,Math.min(380,up?above:below))+'px';
+  if(up){b.style.top='';b.style.bottom=(innerHeight-r.top+4)+'px'}else{b.style.bottom='';b.style.top=(r.bottom+4)+'px'}
+}
+function ppChoose(i){if(!PP)return;const p=PP.list[i],inp=PP.inp;if(!p)return;ppHide();inp.value=p.name;onLineProduct(inp);if(E)updTotals();const q=inp.closest('.ln')&&inp.closest('.ln').querySelector('.l-qty');if(q&&window.innerWidth>860)q.focus()}
+function ppMove(d){if(!PP)return;const its=$$('#ppick .pp-it');PP.i=Math.max(0,Math.min(its.length-1,PP.i+d));its.forEach((x,j)=>x.classList.toggle('on',j===PP.i));if(its[PP.i])its[PP.i].scrollIntoView({block:'nearest'})}
+document.addEventListener('focusin',e=>{if(e.target.classList&&e.target.classList.contains('l-name'))ppShow(e.target)});
+document.addEventListener('input',e=>{if(e.target.classList&&e.target.classList.contains('l-name'))ppShow(e.target)});
+document.addEventListener('focusout',e=>{if(PP&&e.target===PP.inp)setTimeout(()=>{if(PP&&document.activeElement!==PP.inp)ppHide()},150)});
+window.addEventListener('resize',ppPlace);window.addEventListener('hashchange',ppHide);if(window.visualViewport)visualViewport.addEventListener('resize',ppPlace);
+document.addEventListener('scroll',()=>{if(PP)ppPlace()},true);
 const productByKey=key=>{const k=norm(key);if(!k)return null;return S.products.find(p=>norm(p.name)===k)||S.products.find(p=>p.nameEn&&norm(p.nameEn)===k)||S.products.find(p=>p.code&&norm(p.code)===k)||null};
 const dn=o=>o?(LANG==='en'&&o.nameEn?o.nameEn:o.name):'';
 const partyByName=(col,name)=>{const k=norm(name);return k?S[col].find(x=>norm(x.name)===k)||S[col].find(x=>x.nameEn&&norm(x.nameEn)===k)||null:null};
@@ -2792,7 +2827,7 @@ function renderLines(){
   $('#e-lines').innerHTML=E.d.lines.map((l,i)=>{
     const p=l.productId?S._products.get(l.productId):null;
     return `<div class="ln" data-i="${i}" data-pid="${esc(l.productId||'')}" ${l.noStock?'data-ns="1"':''}>
-    <div class="r1"><span class="l-drag" title="${T('اسحب لتغيير الترتيب','Drag to reorder')}">⋮⋮</span>${p&&p.img?`<img class="l-img" src="${esc(p.img)}" alt="">`:''}<input class="l-name" dir="auto" list="dl-products" value="${esc(l.name)}" placeholder="اسم الصنف أو الكود أو وصف حر" autocomplete="off">${E.d.lines.length>1?`<span class="l-mv"><button type="button" data-act="mvLine" data-i="${i}" data-d="-1" ${i===0?'disabled':''} title="${T('رفع','Move up')}" aria-label="${T('رفع','Move up')}">▲</button><button type="button" data-act="mvLine" data-i="${i}" data-d="1" ${i===E.d.lines.length-1?'disabled':''} title="${T('تنزيل','Move down')}" aria-label="${T('تنزيل','Move down')}">▼</button></span>`:''}<button type="button" class="l-del" data-act="rmLine" data-i="${i}" title="${T('حذف السطر','Remove line')}" aria-label="${T('حذف السطر','Remove line')}">✕</button></div>
+    <div class="r1"><span class="l-drag" title="${T('اسحب لتغيير الترتيب','Drag to reorder')}">⋮⋮</span>${p&&p.img?`<img class="l-img" src="${esc(p.img)}" alt="">`:''}<input class="l-name" dir="auto" value="${esc(l.name)}" placeholder="اسم الصنف أو الكود أو وصف حر" autocomplete="off">${E.d.lines.length>1?`<span class="l-mv"><button type="button" data-act="mvLine" data-i="${i}" data-d="-1" ${i===0?'disabled':''} title="${T('رفع','Move up')}" aria-label="${T('رفع','Move up')}">▲</button><button type="button" data-act="mvLine" data-i="${i}" data-d="1" ${i===E.d.lines.length-1?'disabled':''} title="${T('تنزيل','Move down')}" aria-label="${T('تنزيل','Move down')}">▼</button></span>`:''}<button type="button" class="l-del" data-act="rmLine" data-i="${i}" title="${T('حذف السطر','Remove line')}" aria-label="${T('حذف السطر','Remove line')}">✕</button></div>
     <textarea class="l-desc" rows="${Math.max(1,Math.min(4,String(l.desc||'').split('\n').length))}" placeholder="${T('الوصف / ملاحظات عن الصنف (اختياري)','Description / item notes (optional)')}">${esc(l.desc||'')}</textarea>
     <div class="r2"><label>الكمية<input class="l-qty" inputmode="decimal" value="${esc(l.qty)}"></label><label>السعر<input class="l-price" inputmode="decimal" value="${esc(l.price)}" placeholder="0.000"></label><label>${T('الخصم','Discount')}<span class="dsc"><input class="l-disc" inputmode="decimal" value="${l.discType==='a'?puShow(l):(num(l.disc)||'')}" ${l.discType==='a'&&num(l.disc)?`data-pu="${puDisc(l)}" data-pus="${puShow(l)}"`:''} placeholder="0"><button type="button" class="dsc-t" data-act="discType" data-t="${l.discType==='a'?'a':'p'}" title="${T('تبديل بين النسبة والمبلغ','Switch percent / amount')}">${l.discType==='a'?esc(curSym()):'%'}</button></span></label><label>الإجمالي<div class="tot num l-tot"></div></label></div>
     <label class="l-nv-l" style="display:${E&&E.d&&E.d.vatOn===false?'none':'flex'};align-items:center;gap:6px;font-size:12.5px;color:var(--muted);margin-top:4px"><input type="checkbox" class="l-novat" ${l.noVat?'checked':''} title="${T('بدون ضريبة','No VAT')}"> <span class="nv-t">${T('بدون ضريبة (معفى أو خارج النطاق)','No VAT (exempt / out of scope)')}</span></label>
@@ -4185,7 +4220,8 @@ document.addEventListener('input',e=>{
   Q[q]=e.target.value;clearTimeout(Q._t);Q._t=setTimeout(()=>render(),120);
 });
 document.addEventListener('keydown',e=>{
-  if(e.key==='Enter'&&E&&e.target.classList&&e.target.classList.contains('l-name')){e.preventDefault();onLineProduct(e.target)}
+  if(PP&&e.target===PP.inp){if(e.key==='ArrowDown'){e.preventDefault();ppMove(1);return}if(e.key==='ArrowUp'){e.preventDefault();ppMove(-1);return}if(e.key==='Escape'){ppHide();return}if(e.key==='Enter'&&PP.i>=0){e.preventDefault();ppChoose(PP.i);return}}
+  if(e.key==='Enter'&&E&&e.target.classList&&e.target.classList.contains('l-name')){e.preventDefault();ppHide();onLineProduct(e.target)}
   if(e.key==='Escape'&&SCAN){closeScanner();return}
   if(e.key==='Escape'&&$('#modal').classList.contains('open'))closeModal();
 });
