@@ -365,7 +365,7 @@ body.noprice .ln .r2>label:not(:first-child),body.noprice .l-nv-l,body.noprice t
 const $=(s,el=document)=>el.querySelector(s);
 const $$=(s,el=document)=>Array.from(el.querySelectorAll(s));
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const r3=n=>Math.round((+n||0)*1000)/1000;
+const r3=n=>{const x=+n||0;return Math.sign(x)*Math.round(Math.abs(x)*1000+1e-7)/1000};
 const num=v=>{const x=parseFloat(String(v??'').replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/,/g,''));return isFinite(x)?x:0};
 const fmt=n=>r3(n).toLocaleString('en-US',{minimumFractionDigits:3,maximumFractionDigits:3});
 const fq=n=>{const v=r3(n);return Number.isInteger(v)?String(v):v.toLocaleString('en-US',{maximumFractionDigits:3})};
@@ -643,12 +643,13 @@ function invStatus(kind,d){
 /* ---------- project profitability — admin/reports only, never on customer papers ---------- */
 const canProfit=()=>ADMIN||can('reports',1);
 function unitCost(l,avg){if(!l.productId)return 0;const p=S._products.get(l.productId);if(p&&p.service)return 0;return l.cost!=null&&l.cost!==''?num(l.cost):num(avg.get(l.productId)??(p&&p.cost))}
+function retUnitCost(r,l,avg){if(l.cost!=null&&l.cost!=='')return unitCost(l,avg);const inv=r&&r.invoiceId&&S._sales&&S._sales.get(r.invoiceId);const o=inv&&l.productId&&(inv.lines||[]).find(x=>x.productId===l.productId&&x.cost!=null&&x.cost!=='');return o?unitCost(o,avg):unitCost(l,avg)}
 function profitOf(d,D){
   D=D||derive();const avg=D.avg;
   const ratio=num(d.sub)>0?(num(d.sub)-num(d.discount))/num(d.sub):1;
   const lines=(d.lines||[]).map(l=>{const p=l.productId&&S._products.get(l.productId);const rev=r3(num(l.total)*ratio);const cost=r3(num(l.qty)*unitCost(l,avg));return {name:l.name,productId:l.productId||'',cat:(p&&p.category)||'',svc:!!(p&&p.service),free:!l.productId,qty:num(l.qty),rev,cost,profit:r3(rev-cost)}});
   let rev=lines.reduce((a,x)=>a+x.rev,0),cost=lines.reduce((a,x)=>a+x.cost,0);
-  for(const r of S.sreturns.filter(x=>x.invoiceId===d.id)){const rr=num(r.sub)>0?(num(r.sub)-num(r.discount))/num(r.sub):1;for(const l of r.lines||[]){const rv=num(l.total)*rr,c=num(l.qty)*unitCost(l,avg);rev-=rv;cost-=c;const m=lines.find(x=>x.productId&&x.productId===l.productId);if(m){m.rev=r3(m.rev-rv);m.cost=r3(m.cost-c);m.profit=r3(m.rev-m.cost)}}}
+  for(const r of S.sreturns.filter(x=>x.invoiceId===d.id)){const rr=num(r.sub)>0?(num(r.sub)-num(r.discount))/num(r.sub):1;for(const l of r.lines||[]){const rv=num(l.total)*rr,c=num(l.qty)*retUnitCost(r,l,avg);rev-=rv;cost-=c;const m=lines.find(x=>x.productId&&x.productId===l.productId);if(m){m.rev=r3(m.rev-rv);m.cost=r3(m.cost-c);m.profit=r3(m.rev-m.cost)}}}
   const exps=S.payments.filter(p=>p.type==='out'&&p.partyType==='expense'&&(p.projId===d.id||(d.woId&&p.woId===d.woId)));
   const extra=exps.reduce((a,p)=>a+num(p.amount),0);
   rev=r3(rev);cost=r3(cost);const net=r3(rev-cost-extra);
@@ -2080,7 +2081,7 @@ VIEWS.reports=()=>{
   const incCat=new Map();pays.filter(p=>p.type==='in'&&p.partyType==='income').forEach(p=>incCat.set(p.category||'أخرى',(incCat.get(p.category||'أخرى')||0)+num(p.amount)));
   let cogs=0;const prod=new Map();
   for(const s of sales){const ratio=num(s.sub)>0?(num(s.sub)-num(s.discount))/num(s.sub):1;for(const l of s.lines||[]){const key=l.productId||('x:'+l.name);const e=prod.get(key)||{name:l.productId&&S._products.get(l.productId)?dn(S._products.get(l.productId)):l.name,qty:0,val:0,cost:0};const c=num(l.qty)*unitCost(l,d.avg);e.qty+=num(l.qty);e.val+=num(l.total)*ratio;e.cost+=c;cogs+=c;prod.set(key,e)}}
-  for(const s of sRet){const ratio=num(s.sub)>0?(num(s.sub)-num(s.discount))/num(s.sub):1;for(const l of s.lines||[]){const key=l.productId||('x:'+l.name);const e=prod.get(key);const c=num(l.qty)*unitCost(l,d.avg);cogs-=c;if(e){e.qty-=num(l.qty);e.val-=num(l.total)*ratio;e.cost-=c}}}
+  for(const s of sRet){const ratio=num(s.sub)>0?(num(s.sub)-num(s.discount))/num(s.sub):1;for(const l of s.lines||[]){const key=l.productId||('x:'+l.name);const e=prod.get(key);const c=num(l.qty)*retUnitCost(s,l,d.avg);cogs-=c;if(e){e.qty-=num(l.qty);e.val-=num(l.total)*ratio;e.cost-=c}}}
   const gp=sN-cogs;
   const stockVal=S.products.reduce((a,p)=>a+Math.max(d.stock.get(p.id)||0,0)*(d.avg.get(p.id)||0),0);
   const recv=[...d.cust.values()].reduce((a,x)=>a+(x>0?x:0),0),payb=[...d.sup.values()].reduce((a,x)=>a+(x>0?x:0),0);
@@ -4183,7 +4184,7 @@ ${dayName(a.date)} ${fdate(a.date)} — ${fTime(a.time)}${a.location?'\n'+a.loca
   stkClear:async()=>{if(await ask(T('مسح كل الأعداد في هذا الجرد؟','Clear all counts in this stocktake?'),T('مسح','Clear'),true)){if(!can('products',2))return deny();STK={};try{await window.FB.fns.deleteDoc(stkRef())}catch(e){console.warn(e)}render()}},
   pimgRemove:()=>{PIMG={remove:true};const id=null;$('#pimg-box').outerHTML=productImgField({});wirePimg({})},
   pvZoom:o=>{const src=PFULL.get(o.id)||(S._products.get(o.id)||{}).img;if(src)openModal(`<img src="${esc(src)}" style="width:100%;border-radius:12px;display:block"><div class="btns" style="margin-top:12px;justify-content:flex-end"><button class="btn" data-act="closeModal">${T('إغلاق','Close')}</button></div>`)},
-  navToggle:o=>{const i=NAV.findIndex(x=>x[0]===o.g);const kids=[];for(let j=i+1;j<NAV.length&&NAV[j][3]==='s';j++)kids.push(NAV[j][0]);const cur=(o.g in NAVOPEN)?!!NAVOPEN[o.g]:kids.includes(route);NAVOPEN[o.g]=!cur;try{localStorage.setItem('navopen',JSON.stringify(NAVOPEN))}catch(_){}renderShell()},
+  navToggle:o=>{const i=NAV.findIndex(x=>x[0]===o.g);const kids=[];for(let j=i+1;j<NAV.length&&NAV[j][3]==='s';j++)kids.push(NAV[j][0]);const cur=(o.g in NAVOPEN)?!!NAVOPEN[o.g]:kids.includes(route);NAVOPEN[o.g]=!cur;if(!cur)NAV.forEach(x=>{if(x[3]==='h'&&x[0]!==o.g)NAVOPEN[x[0]]=false});try{localStorage.setItem('navopen',JSON.stringify(NAVOPEN))}catch(_){}renderShell()},
   newReturn:o=>{const inv=S['_'+o.k].get(o.id);if(!inv)return;const rk=retKindOf(o.k);const k=KIND[rk];const lines=returnableLines(o.k,inv,null);if(!lines.length){toast(T('كل أصناف هذه الفاتورة مُرتجعة مسبقاً','All items of this invoice were already returned'),3500);return}const dd=newDocData(rk,inv.partyId);const ipct=num(inv.sub)>0&&num(inv.discount)>0?Math.round(num(inv.discount)/num(inv.sub)*100*1e6)/1e6:0;Object.assign(dd,{due:'',lines,vatOn:inv.vatOn,vatRate:inv.vatRate,discount:0,discType:ipct?'p':'a',discPct:ipct,partyName:inv.partyName,partyId:inv.partyId,invoiceId:inv.id,invoiceNo:docNo(o.k,inv.no)});openEditor(rk,null,dd)},
   refundRet:o=>refundRet(o.k,o.id),
   saveRefund:async o=>{const d=S['_'+o.k].get(o.id);const m=$('#rf-method').value,a=$('#rf-acc').value;if(await W(()=>createRefund(o.k,o.id,d.no,d,m,a),T('تم الحفظ ✓','Saved ✓')))closeModal()},saveTransfer:o=>saveTransfer(o.id||null),

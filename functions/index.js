@@ -29,7 +29,8 @@ async function settings() { const s = await db.doc('meta/settings').get(); retur
 async function adminUids() {
   const set = new Set();
   const o = await db.doc('meta/owner').get(); if (o.exists && o.data().uid) set.add(o.data().uid);
-  const st = await db.collection('staff').get(); st.forEach(d => { if ((d.data() || {}).role === 'admin') set.add(d.id); });
+  // a disabled admin account loses admin rights here too (same as the Firestore rules)
+  const st = await db.collection('staff').get(); st.forEach(d => { const x = d.data() || {}; if (x.role === 'admin' && x.disabled !== true) set.add(d.id); });
   return set;
 }
 // cat: pay | doc | appt | daily. opts: {exclude: uid, only: Set(uids), adminOnly: bool}
@@ -150,7 +151,7 @@ exports.dailyAlerts = onSchedule({ schedule: '0 8 * * *', timeZone: TZ }, async 
   const st = new Map(prods.map(p => [p.id, num(p.opening)]));
   const mv = (lines, sign, skip) => (lines || []).forEach(l => { if (l.productId && st.has(l.productId) && !(skip && l.noStock)) st.set(l.productId, st.get(l.productId) + sign * num(l.qty)); });
   purch.forEach(d => mv(d.lines, 1, true)); sales.forEach(d => mv(d.lines, -1, true)); sret.forEach(d => mv(d.lines, 1)); pret.forEach(d => mv(d.lines, -1));
-  wos.forEach(d => { if (d.status === 'done' || d.status === 'invoiced') mv(d.lines, -1); });
+  wos.forEach(d => { if (d.status === 'done' || d.status === 'invoiced') mv(d.lines, -1, true); });
   const out = prods.filter(p => !p.service && num(p.minQty) > 0 && (st.get(p.id) || 0) <= 0);
   const low = prods.filter(p => !p.service && num(p.minQty) > 0 && (st.get(p.id) || 0) > 0 && (st.get(p.id) || 0) <= num(p.minQty));
   const latePO = pos.filter(p => !['received', 'cancelled'].includes(p.status) && p.due && p.due < t);

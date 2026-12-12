@@ -6,7 +6,7 @@ const db = admin.firestore();
 
 /* ---------------- helpers (mirror the web app's maths) ---------------- */
 const num = v => { const x = parseFloat(String(v ?? '').replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/,/g, '')); return isFinite(x) ? x : 0; };
-const r3 = n => Math.round((+n || 0) * 1000) / 1000;
+const r3 = n => { const x = +n || 0; return Math.sign(x) * Math.round(Math.abs(x) * 1000 + 1e-7) / 1000; };
 const fmt = n => r3(n).toFixed(3);
 const norm = s => String(s ?? '').trim().toLowerCase();
 const nowIso = () => new Date().toISOString();
